@@ -1,0 +1,72 @@
+export type Character = { id: string; name: string; color: string };
+export type Line = {
+  id: string;
+  characterId: string;
+  text: string;
+  start: number;
+  end: number;
+};
+export type Scene = {
+  id: string;
+  title: string;
+  description: string;
+  genre: string;
+  difficulty: string;
+  language: string;
+  duration: number;
+  offset: number;
+  image: string;
+  video: string;
+  characters: Character[];
+  lines: Line[];
+  tags: string[];
+  author: string;
+  source: string;
+  license: string;
+  version: number;
+  owner?: string;
+  visibility?: string;
+  background?: string;
+};
+export type Member = {
+  user_id: string;
+  name: string;
+  ready: number;
+  last_seen: number;
+  publish_ok: number;
+};
+export type Take = {
+  id: string;
+  line_id: string;
+  user_id: string;
+  duration: number;
+  media_id: string;
+  created_at: number;
+};
+export type LineState = {
+  line_id: string;
+  take_id: string | null;
+  status: string;
+};
+export type Session = {
+  id: string;
+  title: string;
+  host_id: string;
+  phase: string;
+  mode: string;
+  locked: number;
+  snapshot: Scene;
+  created_at: number;
+  members: Member[];
+  assignments: Record<string, string>;
+  takes: Take[];
+  states: LineState[];
+  messages: { id: string; name: string; text: string; created_at: number }[];
+  invite?: string;
+  render_id?: string;
+  play_at?: number;
+  revision: number;
+  take_revision: number;
+  server_now: number;
+};
+export type User = { id: string; name: string };

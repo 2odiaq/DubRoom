@@ -1,0 +1,401 @@
+import assert from "node:assert/strict";
+import { readFile, readdir, mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { build } from "esbuild";
+import { Miniflare } from "miniflare";
+
+const output = resolve(".sites-runtime/tests");
+await mkdir(output, { recursive: true });
+await build({
+  entryPoints: ["tests/worker.ts"],
+  outfile: resolve(output, "worker.mjs"),
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  target: "es2022",
+});
+await build({
+  entryPoints: ["lib/domain.ts"],
+  outfile: resolve(output, "domain.mjs"),
+  bundle: true,
+  format: "esm",
+  platform: "node",
+  target: "es2022",
+});
+const { fairAssign, sceneSchema, parseSrt, toSrt, workload } = await import(
+  pathToFileURL(resolve(output, "domain.mjs"))
+);
+const mf = new Miniflare({
+  modules: true,
+  scriptPath: resolve(output, "worker.mjs"),
+  compatibilityDate: "2026-05-22",
+  d1Databases: ["DB"],
+  r2Buckets: ["BUCKET"],
+  cf: false,
+  inspectorPort: undefined,
+});
+let assertions = 0;
+function check(condition, message) {
+  assert.ok(condition, message);
+  assertions++;
+}
+async function request(path, user, body, expected = 200, extra = {}) {
+  const headers = {
+    ...(user ? { "x-test-user": user } : {}),
+    ...(body instanceof FormData
+      ? {}
+      : body === undefined
+        ? {}
+        : { "Content-Type": "application/json" }),
+    ...extra.headers,
+  };
+  let payload =
+    body === undefined
+      ? undefined
+      : body instanceof FormData
+        ? body
+        : JSON.stringify(body);
+  if (body instanceof FormData) {
+    const encoded = new Response(body);
+    headers["Content-Type"] = encoded.headers.get("content-type");
+    payload = new Uint8Array(await encoded.arrayBuffer());
+  }
+  const r = await mf.dispatchFetch(`http://localhost/api/${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    body: payload,
+    ...extra,
+    headers,
+  });
+  let data;
+  if (r.headers.get("content-type")?.includes("json")) data = await r.json();
+  else data = await r.arrayBuffer();
+  assert.equal(r.status, expected, `${path}: ${JSON.stringify(data)}`);
+  assertions++;
+  return data;
+}
+function fakeWav(seconds = 1) {
+  const length = 8000 * seconds,
+    data = new ArrayBuffer(44 + length * 2),
+    v = new DataView(data);
+  const write = (n, s) => {
+    for (let i = 0; i < s.length; i++) v.setUint8(n + i, s.charCodeAt(i));
+  };
+  write(0, "RIFF");
+  v.setUint32(4, 36 + length * 2, true);
+  write(8, "WAVEfmt ");
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true);
+  v.setUint32(28, 16000, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  write(36, "data");
+  v.setUint32(40, length * 2, true);
+  for (let i = 0; i < length; i++)
+    v.setInt16(
+      44 + i * 2,
+      Math.sin((i / 8000) * Math.PI * 2 * 440) * 5000,
+      true,
+    );
+  return new File([data], "synthetic.wav", { type: "audio/wav" });
+}
+function takeForm(line, id = crypto.randomUUID()) {
+  const f = new FormData();
+  f.append("id", id);
+  f.append("lineId", line);
+  f.append("duration", "1");
+  f.append("file", fakeWav());
+  return f;
+}
+try {
+  const db = await mf.getD1Database("DB");
+  for (const file of (await readdir("drizzle"))
+    .filter((x) => x.endsWith(".sql"))
+    .sort()) {
+    const sql = await readFile(`drizzle/${file}`, "utf8");
+    for (const statement of sql
+      .split("--> statement-breakpoint")
+      .map((x) => x.trim())
+      .filter(Boolean))
+      await db.prepare(statement).run();
+  }
+  const boot = await request("bootstrap");
+  check(boot.user === null && boot.scenes.length === 6, "Anonymous catalog");
+  const scene = boot.scenes[0];
+  await request("sessions", null, { templateId: scene.id }, 401);
+  await request("profile", "host", { name: "Host" }, 200, {
+    headers: { Origin: "https://evil.example" },
+  })
+    .then(() => assert.fail("Cross-origin accepted"))
+    .catch((e) => {
+      if (e.code === "ERR_ASSERTION" && e.actual === 403) assertions++;
+      else throw e;
+    });
+  const created = await request(
+    "sessions",
+    "host",
+    { templateId: scene.id },
+    201,
+  );
+  const sid = created.id;
+  await request(`sessions/${sid}`, "outsider", undefined, 403);
+  await request(`sessions/${sid}/join`, "guest", { invite: "incorrect" }, 403);
+  await request(`sessions/${sid}/join`, "guest", { invite: created.invite });
+  let session = await request(`sessions/${sid}`, "host");
+  check(session.members.length === 2, "Guest joined");
+  check(!("invite_hash" in session), "Invitation hash stays secret");
+  await request(
+    `sessions/${sid}/control`,
+    "guest",
+    { kind: "shuffle", revision: session.revision },
+    403,
+  );
+  session = await request(`sessions/${sid}/control`, "host", {
+    kind: "shuffle",
+    revision: session.revision,
+  });
+  check(
+    Object.keys(session.assignments).length === scene.lines.length,
+    "All lines assigned",
+  );
+  check(
+    new Set(Object.values(session.assignments)).size === 2,
+    "Both players get roles",
+  );
+  await request(
+    `sessions/${sid}/control`,
+    "host",
+    { kind: "start", revision: session.revision },
+    400,
+  );
+  await request(
+    `sessions/${sid}/control`,
+    "host",
+    { kind: "shuffle", revision: session.revision - 1 },
+    409,
+  );
+  await request(`sessions/${sid}/ready`, "host", {
+    ready: true,
+    publish_ok: true,
+  });
+  await request(`sessions/${sid}/ready`, "guest", { ready: true });
+  session = await request(`sessions/${sid}/control`, "host", {
+    kind: "start",
+    revision: session.revision,
+  });
+  check(session.phase === "studio", "Ready room starts");
+  const myLine = scene.lines.find((l) => session.assignments[l.id] === "host");
+  const guestLine = scene.lines.find(
+    (l) => session.assignments[l.id] === "guest",
+  );
+  await request(`sessions/${sid}/takes`, "host", takeForm(guestLine.id), 403);
+  const firstForm = takeForm(myLine.id);
+  const firstId = firstForm.get("id");
+  await request(`sessions/${sid}/takes`, "host", firstForm, 201);
+  await request(`sessions/${sid}/takes`, "host", takeForm(myLine.id, firstId));
+  session = await request(`sessions/${sid}`, "guest");
+  check(session.takes.length === 1, "Retry does not duplicate take");
+  const firstTake = session.takes[0];
+  await request(`media/${firstTake.media_id}`, "outsider", undefined, 403);
+  const range = await request(
+    `media/${firstTake.media_id}`,
+    "guest",
+    undefined,
+    206,
+    { headers: { Range: "bytes=0-43" } },
+  );
+  check(range.byteLength === 44, "Authorized ranged media response");
+  await request(
+    `sessions/${sid}/line`,
+    "guest",
+    { lineId: myLine.id, takeId: firstId, status: "approved" },
+    403,
+  );
+  await request(
+    `sessions/${sid}/line`,
+    "host",
+    { lineId: guestLine.id, takeId: firstId, status: "approved" },
+    400,
+  );
+  await request(`sessions/${sid}/line`, "host", {
+    lineId: myLine.id,
+    takeId: firstId,
+    status: "approved",
+  });
+  for (const line of scene.lines.filter((l) => l.id !== myLine.id)) {
+    const actor = session.assignments[line.id];
+    const f = takeForm(line.id);
+    await request(`sessions/${sid}/takes`, actor, f, 201);
+    await request(`sessions/${sid}/line`, actor, {
+      lineId: line.id,
+      takeId: f.get("id"),
+      status: "approved",
+    });
+  }
+  session = await request(`sessions/${sid}`, "host");
+  check(
+    session.states.every((s) => s.status === "approved"),
+    "Every selected take approved",
+  );
+  // This checks metadata/access/render state only. Browser encoder quality is tested separately.
+  const renderForm = () => {
+    const f = new FormData();
+    f.append("revision", String(session.take_revision));
+    f.append(
+      "file",
+      new File(
+        [new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 109, 112, 52, 50])],
+        "test.mp4",
+        { type: "video/mp4" },
+      ),
+    );
+    return f;
+  };
+  await request(`sessions/${sid}/render`, "guest", renderForm(), 403);
+  await request(`sessions/${sid}/render`, "host", renderForm());
+  session = await request(`sessions/${sid}`, "host");
+  check(
+    session.phase === "premiere" && session.render_id,
+    "Rendered session reaches premiere",
+  );
+  await request(
+    `sessions/${sid}/publish`,
+    "host",
+    { title: "Test dub", visibility: "public" },
+    400,
+  );
+  session = await request(`sessions/${sid}/control`, "host", {
+    kind: "kick",
+    userId: "guest",
+    revision: session.revision,
+  });
+  await request(
+    `sessions/${sid}/publish`,
+    "host",
+    { title: "No consent", visibility: "public" },
+    400,
+  );
+  check(true, "Kicking a contributor cannot bypass publication consent");
+  await request(`sessions/${sid}/chat`, "guest", { text: "not allowed" }, 403);
+  await request(`sessions/${sid}/chat`, "host", {
+    text: "Synthetic local test message",
+  });
+  check(
+    (await request(`sessions/${sid}`, "host")).messages.length === 1,
+    "Chat is durable",
+  );
+  await request("saved", "host", { id: scene.id, saved: true });
+  check(
+    (await request("bootstrap", "host")).saved.includes(scene.id),
+    "Saved scene persists",
+  );
+  const template = {
+    ...scene,
+    id: "",
+    title: "Immutable custom template",
+    visibility: "private",
+  };
+  const savedTemplate = await request("templates", "host", template, 201);
+  const oldSession = await request(
+    "sessions",
+    "host",
+    { templateId: savedTemplate.scene.id, solo: true },
+    201,
+  );
+  await request(
+    "templates",
+    "host",
+    {
+      ...savedTemplate.scene,
+      title: "Version two",
+      lines: savedTemplate.scene.lines.map((l, i) =>
+        i ? l : { ...l, text: "A changed line" },
+      ),
+    },
+    201,
+  );
+  const old = await request(`sessions/${oldSession.id}`, "host");
+  check(
+    old.snapshot.version === 1 &&
+      old.snapshot.lines[0].text === scene.lines[0].text,
+    "Session pins immutable version",
+  );
+  await request(
+    "templates",
+    "host",
+    { ...savedTemplate.scene, title: "Stale update" },
+    409,
+  );
+  await request(
+    "sessions",
+    "outsider",
+    { templateId: savedTemplate.scene.id },
+    404,
+  );
+  await request(
+    "templates",
+    "host",
+    { ...template, lines: [{ ...scene.lines[0], id: "__proto__" }] },
+    400,
+  );
+  await request(
+    "templates",
+    "host",
+    { ...template, lines: [{ ...scene.lines[0], end: 200 }] },
+    400,
+  );
+  const migratedRoom = await request(
+    "sessions",
+    "host",
+    { templateId: "bunny" },
+    201,
+  );
+  await request(`sessions/${migratedRoom.id}/join`, "guest", {
+    invite: migratedRoom.invite,
+  });
+  await db
+    .prepare("UPDATE members SET last_seen=? WHERE session_id=? AND user_id=?")
+    .bind(Date.now() - 120000, migratedRoom.id, "host")
+    .run();
+  check(
+    (await request(`sessions/${migratedRoom.id}`, "guest")).host_id === "guest",
+    "Host migration",
+  );
+  const practice = await request("sessions", "host", { templateId: "bunny-solo", solo: true }, 201);
+  for (let attempt = 0; attempt < 21; attempt++) {
+    await request(`sessions/${practice.id}/takes`, "host", takeForm(practice.session.snapshot.lines[0].id), 201);
+  }
+  check((await request(`sessions/${practice.id}`, "host")).takes.length === 21, "More than twenty attempts remain possible within the storage quota");
+  const parsed = parseSrt(
+    "1\n00:00:01,500 --> 00:00:03,200\nПривіт, світе!\n\n2\n00:00:04,000 --> 00:00:05,000\nДруга репліка",
+    "c0",
+  );
+  check(parsed.length === 2 && parsed[0].start === 1.5, "SRT parsing");
+  check(parseSrt(toSrt(parsed), "c0")[0].end === 3.2, "SRT round trip");
+  for (let trial = 0; trial < 15; trial++) {
+    const assignment = fairAssign(scene, ["one", "two"], false);
+    check(
+      Object.keys(assignment).length === scene.lines.length,
+      "Fair assignment retains every line",
+    );
+    const grouped = scene.characters.map(
+      (c) =>
+        new Set(
+          scene.lines
+            .filter((l) => l.characterId === c.id)
+            .map((l) => assignment[l.id]),
+        ).size,
+    );
+    check(
+      grouped.every((n) => n === 1),
+      "Character mode retains character integrity",
+    );
+  }
+  console.log(
+    `PASS: ${assertions} assertions — authentication, room access, fair roles, ready state, stale revisions, recording permissions, idempotency, media ranges, consent, chat, persistence, template versions, host migration, SRT.`,
+  );
+} finally {
+  await mf.dispose();
+}

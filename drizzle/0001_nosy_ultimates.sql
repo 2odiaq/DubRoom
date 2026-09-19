@@ -1,0 +1,1 @@
+ALTER TABLE `media` ADD `contributors` text DEFAULT '[]' NOT NULL;

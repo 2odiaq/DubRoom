@@ -1,0 +1,259 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import {
+  Mic2,
+  Square,
+  Play,
+  Headphones,
+  CheckCircle2,
+  AlertCircle,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { recordAudio } from "@/lib/audio";
+export function MicCheck({
+  onStream,
+  compact = false,
+  locked = false,
+}: {
+  onStream?: (s: MediaStream | null) => void;
+  compact?: boolean;
+  locked?: boolean;
+}) {
+  const [level, setLevel] = useState(0),
+    [active, setActive] = useState(false),
+    [error, setError] = useState(""),
+    [devices, setDevices] = useState<MediaDeviceInfo[]>([]),
+    [device, setDevice] = useState("default"),
+    [busy, setBusy] = useState(false),
+    [sample, setSample] = useState("");
+  const stream = useRef<MediaStream | null>(null),
+    context = useRef<AudioContext | null>(null),
+    frame = useRef(0),
+    abort = useRef<AbortController | null>(null),
+    sampleRef = useRef("");
+  const alive = useRef(true),
+    generation = useRef(0);
+  const onStreamRef = useRef(onStream);
+  onStreamRef.current = onStream;
+  const stop = () => {
+    abort.current?.abort();
+    cancelAnimationFrame(frame.current);
+    stream.current?.getTracks().forEach((t) => t.stop());
+    stream.current = null;
+    void context.current?.close();
+    context.current = null;
+    onStreamRef.current?.(null);
+    setActive(false);
+    setLevel(0);
+  };
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      generation.current++;
+      abort.current?.abort();
+      cancelAnimationFrame(frame.current);
+      stream.current?.getTracks().forEach((t) => t.stop());
+      void context.current?.close();
+      if (sampleRef.current) URL.revokeObjectURL(sampleRef.current);
+      onStreamRef.current?.(null);
+    };
+  }, []);
+  async function connect(selected = device) {
+    const ticket = ++generation.current;
+    setBusy(true);
+    setError("");
+    stop();
+    try {
+      if (!navigator.mediaDevices?.getUserMedia)
+        throw new Error("Для мікрофона потрібен HTTPS або localhost.");
+      const s = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          deviceId: selected === "default" ? undefined : { exact: selected },
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: false,
+        },
+      });
+      if (!alive.current || ticket !== generation.current) {
+        s.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      stream.current = s;
+      s.getAudioTracks().forEach((t) =>
+        t.addEventListener(
+          "ended",
+          () => {
+            if (alive.current) {
+              stop();
+              setError("Мікрофон від’єднано. Під’єднай його знову.");
+            }
+          },
+          { once: true },
+        ),
+      );
+      context.current = new AudioContext();
+      await context.current.resume();
+      if (!alive.current || ticket !== generation.current) {
+        s.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      const analyser = context.current.createAnalyser();
+      analyser.fftSize = 256;
+      context.current.createMediaStreamSource(s).connect(analyser);
+      const data = new Uint8Array(256);
+      let last = 0;
+      const tick = (t: number) => {
+        if (t - last > 80) {
+          analyser.getByteTimeDomainData(data);
+          let power = 0;
+          for (const n of data) power += ((n - 128) / 128) ** 2;
+          setLevel(Math.min(100, Math.sqrt(power / data.length) * 300));
+          last = t;
+        }
+        frame.current = requestAnimationFrame(tick);
+      };
+      frame.current = requestAnimationFrame(tick);
+      setDevices(
+        (await navigator.mediaDevices.enumerateDevices()).filter(
+          (d) => d.kind === "audioinput",
+        ),
+      );
+      setActive(true);
+      onStreamRef.current?.(s);
+    } catch (e) {
+      stop();
+      setError(
+        e instanceof Error && e.name === "NotAllowedError"
+          ? "Доступ до мікрофона не надано. Дозволь його у налаштуваннях цього сайту."
+          : e instanceof Error && e.name === "NotFoundError"
+            ? "Мікрофон не знайдено. Під’єднай його та спробуй ще раз."
+            : e instanceof Error
+              ? e.message
+              : "Мікрофон недоступний.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function test() {
+    if (!stream.current) return;
+    setBusy(true);
+    setError("");
+    abort.current = new AbortController();
+    try {
+      const result = await recordAudio(
+        stream.current,
+        4,
+        abort.current.signal,
+        () => {},
+      );
+      if (sampleRef.current) URL.revokeObjectURL(sampleRef.current);
+      sampleRef.current = URL.createObjectURL(result.blob);
+      setSample(sampleRef.current);
+    } catch (e) {
+      if (e instanceof Error && e.name !== "AbortError") setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className={`mic-check ${compact ? "compact" : ""}`}>
+      <div className="panel-title">
+        <Headphones size={19} />
+        <h3>Перевірка мікрофона</h3>
+        {active && <CheckCircle2 size={17} className="success" />}
+      </div>
+      <p className="muted">
+        Одягни навушники, щоб звук сцени не потрапляв у запис.
+      </p>
+      {active ? (
+        <>
+          <Select
+            value={device}
+            onValueChange={(v) => {
+              setDevice(v);
+              void connect(v);
+            }}
+            disabled={busy || locked}
+          >
+            <SelectTrigger className="full-width" aria-label="Мікрофон">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="default">Мікрофон за замовчуванням</SelectItem>
+              {devices
+                .filter((d) => d.deviceId !== "default")
+                .map((d) => (
+                  <SelectItem key={d.deviceId} value={d.deviceId}>
+                    {d.label || "Мікрофон"}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+          <div
+            className="mic-meter"
+            role="meter"
+            aria-label="Рівень мікрофона"
+            aria-valuenow={Math.round(level)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            {Array.from({ length: 30 }, (_, i) => (
+              <span
+                key={i}
+                style={{
+                  background:
+                    (i * 100) / 30 < level
+                      ? level > 90
+                        ? "#fb7185"
+                        : "#b8ed95"
+                      : undefined,
+                }}
+              />
+            ))}
+          </div>
+          <div className="mic-label">
+            {level > 90
+              ? "Надто голосно — відсунь мікрофон"
+              : level > 7
+                ? "Тебе добре чути"
+                : "Скажи кілька слів"}
+          </div>
+          <div className="button-row">
+            <Button
+              variant="secondary"
+              onClick={test}
+              disabled={busy || locked}
+            >
+              <Mic2 />
+              {busy ? "Записуємо 4 секунди…" : "Тестовий запис"}
+            </Button>
+            <Button variant="ghost" onClick={stop} disabled={busy || locked}>
+              Вимкнути
+            </Button>
+          </div>
+          {sample && <audio controls src={sample} className="full-width" />}
+        </>
+      ) : (
+        <Button onClick={() => connect()} disabled={busy || locked}>
+          <Mic2 />
+          {busy ? "Підключаємо…" : "Увімкнути мікрофон"}
+        </Button>
+      )}
+      {error && (
+        <p className="inline-error" role="alert">
+          <AlertCircle size={16} />
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
