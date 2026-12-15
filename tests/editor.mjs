@@ -8,10 +8,22 @@ const { outputFiles } = await build({
   format: "esm",
   write: false,
 });
-const { editableScene, fitCues, dragInterval, clipStamp, lineAtCursor, cueRows, validTiming } = await import(
+const { editableScene, fitCues, dragInterval, clipStamp, lineAtCursor, cueRows, validTiming, trackAudioDrift } = await import(
   "data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64")
 );
 const cue = (start, end, text = "Hello") => ({ start, end, text });
+
+test("reference audio ignores startup jitter and cannot seek repeatedly while settling", () => {
+  const needsSync = trackAudioDrift();
+  assert.equal(needsSync(0, -0.13), false);
+  assert.equal(needsSync(150, -0.02), false);
+  assert.equal(needsSync(400, 0.18), false);
+  assert.equal(needsSync(700, 0.18), true);
+  assert.equal(needsSync(750, -0.2), false);
+  assert.equal(needsSync(1100, -0.2), false);
+  assert.equal(needsSync(1750, -0.2), false);
+  assert.equal(needsSync(2050, -0.2), true);
+});
 
 test("editing a starter scene produces a private copy without changing the source", () => {
   const starter = { id: "sintel", visibility: "public", version: 3 };

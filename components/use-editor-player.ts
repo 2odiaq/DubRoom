@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { seek } from "@/lib/audio";
-import { clamp, type Interval } from "@/lib/editor";
+import { clamp, trackAudioDrift, type Interval } from "@/lib/editor";
 
 export function useEditorPlayer(
   offset: number,
@@ -99,6 +99,7 @@ export function useEditorPlayer(
       );
     }
     let lastTick = 0;
+    let needsSync = trackAudioDrift();
     function tick(now: number) {
       if (signal.aborted) return;
       const at = video.currentTime - offset;
@@ -113,12 +114,17 @@ export function useEditorPlayer(
       if (now - lastTick >= 32) {
         lastTick = now;
         setPosition(clamp(at, 0, duration));
-        if (audio && !audio.ended && !audio.seeking && Math.abs(audio.currentTime - video.currentTime) > 0.1)
-          audio.currentTime = video.currentTime;
+        if (audio) {
+          const running = !audio.paused && !audio.seeking && !audio.ended &&
+            audio.readyState >= 3 && video.readyState >= 3 && !video.seeking;
+          if (needsSync(now, running ? audio.currentTime - video.currentTime : 0))
+            audio.currentTime = video.currentTime;
+        }
       }
       frame = requestAnimationFrame(tick);
     }
     async function start(at: number) {
+      needsSync = trackAudioDrift();
       video.pause();
       audio?.pause();
       await Promise.all([seek(video, offset + at, signal), audio && seek(audio, offset + at, signal)]);

@@ -24,12 +24,14 @@ const density = 200;
 // Decode only visible tiles, keeping peaks instead of the full PCM of a long episode.
 function Waveform({
   src,
+  playing,
   offset,
   duration,
   origin,
   span,
 }: {
   src: string;
+  playing: boolean;
   offset: number;
   duration: number;
   origin: number;
@@ -53,7 +55,8 @@ function Waveform({
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    if (!src) return;
+    // Give playback priority over a second download/decode of the same video.
+    if (!src || playing) return;
     const controller = new AbortController();
     const { signal } = controller;
     async function load() {
@@ -62,7 +65,8 @@ function Waveform({
         const start = i * tileSeconds;
         const length = Math.min(duration - start, tileSeconds);
         if (length <= 0) break;
-        const buffer = await audioWindow(src, offset + start, length, signal, src.startsWith("blob:"));
+        // A blob URL can now point at an entire user upload, not just a short catalog clip.
+        const buffer = await audioWindow(src, offset + start, length, signal);
         signal.throwIfAborted();
         const peaks = new Float32Array(tileSeconds * density);
         for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
@@ -91,7 +95,7 @@ function Waveform({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [src, offset, duration, first, last, cache]);
+  }, [src, offset, duration, first, last, cache, playing]);
   useEffect(() => {
     const el = canvas.current;
     if (!el || !width) return;
@@ -129,7 +133,9 @@ function Waveform({
         </span>
       ) : (
         (!src || !cache.tiles.has(first)) && (
-          <span className="wave-status">{t("Loading audio…", "Завантажую звук…")}</span>
+          <span className="wave-status">
+            {playing ? t("Pause to load waveform", "Призупини для завантаження хвилі") : t("Loading audio…", "Завантажую звук…")}
+          </span>
         )
       )}
     </>
@@ -393,7 +399,7 @@ export function Timeline({
           onPointerDown={(e) => begin(e, "draw")}
           aria-label={t("Drag to select dialogue", "Виділи репліку на хвилі")}
         >
-          <Waveform src={source} offset={scene.offset} duration={duration} origin={origin} span={span} />
+          <Waveform src={source} playing={playing} offset={scene.offset} duration={duration} origin={origin} span={span} />
           {marked && !draft && <div className="cut-marked" style={rect(marked)} />}
           {active && (!marked || draft) && (
             <div className="cut-selection" style={{ ...rect(active), color: speaker.color }}>

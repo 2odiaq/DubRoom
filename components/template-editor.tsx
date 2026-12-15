@@ -206,7 +206,7 @@ export function UploadScene({
 }: {
   open: boolean;
   onClose: () => void;
-  onUploaded: (scene: Scene) => void;
+  onUploaded: (scene: Scene, video: File, reference?: File) => void;
 }) {
   const { t, message } = useLocale();
   const [tracks, setTracks] = useState<Partial<Record<TrackKind, File>>>({});
@@ -339,7 +339,7 @@ export function UploadScene({
         license: t("Original content", "Авторський контент"),
         version: 1,
         visibility: "private",
-      });
+      }, file, tracks.reference);
       setTracks({});
       setFile(null);
       setClip(null);
@@ -453,12 +453,14 @@ export function UploadScene({
 
 export function TemplateEditor({
   initial,
+  preview,
   ai,
   onClose,
   onSaved,
   leaveGuard,
 }: {
   initial: Scene;
+  preview?: { video: string; reference?: string };
   ai: boolean;
   onClose: () => void;
   onSaved: (scene: Scene) => void;
@@ -494,7 +496,9 @@ export function TemplateEditor({
     scene.lines.length > 0 &&
     scene.lines.every((line) => validTiming(line, scene.duration) && line.text.trim());
   const clipScene = validRange ? scene : { ...scene, duration: base.duration, offset: base.offset };
-  const voice = useVoice ? scene.reference : undefined;
+  const previewScene = preview ? { ...clipScene, video: preview.video } : clipScene;
+  const reference = scene.reference === initial.reference ? preview?.reference ?? scene.reference : scene.reference;
+  const voice = useVoice ? reference : undefined;
   const player = useEditorPlayer(clipScene.offset, clipScene.duration, voice, setError);
   const { videoRef, stop: stopPreview, jump, position, playing } = player;
   const actor = scene.characters.find((c) => c.id === selected?.characterId) ?? scene.characters[0];
@@ -533,9 +537,10 @@ export function TemplateEditor({
     const lines = (
       original ? scene.lines.map((l) => (l.id === original.id ? line : l)) : [...scene.lines, line]
     ).sort((a, b) => a.start - b.start);
-    change({ lines });
+    const keepPlaying = playing === "scene" && !original;
+    change({ lines }, undefined, keepPlaying);
     setQuery("");
-    select(line);
+    select(line, !keepPlaying);
     if (!original) editText();
   }
 
@@ -623,8 +628,8 @@ export function TemplateEditor({
     select(joined);
   }
 
-  function change(patch: Partial<Scene>, field?: string) {
-    stopPreview();
+  function change(patch: Partial<Scene>, field?: string, keepPlaying = false) {
+    if (!keepPlaying) stopPreview();
     if (!field || field !== group.current) setUndo((history) => [...history.slice(-49), scene]);
     group.current = field;
     setRedo([]);
@@ -656,6 +661,7 @@ export function TemplateEditor({
         lines: scene.lines.map((l) => (l.id === id ? { ...l, ...patch } : l)),
       },
       `${id}-${Object.keys(patch)[0]}`,
+      patch.start === undefined && patch.end === undefined,
     );
 
   useImperativeHandle(
@@ -985,7 +991,7 @@ export function TemplateEditor({
       )}
       <div className="cut-workbench" inert={busy} aria-busy={busy}>
         <div className="cut-viewer">
-          <SceneVideo scene={clipScene} videoRef={videoRef} onReady={player.onReady} showControls={false}>
+          <SceneVideo scene={previewScene} videoRef={videoRef} onReady={player.onReady} showControls={false}>
             {player.ready && (
               <button
                 className="cut-screen"
@@ -1182,7 +1188,7 @@ export function TemplateEditor({
           selected={selected}
           position={position}
           playing={!!playing}
-          source={voice || (scene.video.startsWith("/scenes/") ? player.catalogSource : scene.video)}
+          source={voice || (previewScene.video.startsWith("/scenes/") ? player.catalogSource : previewScene.video)}
           handle={timeline}
           mark={mark}
           onSeek={jump}

@@ -145,7 +145,10 @@ export default function DubRoom() {
     [sort, setSort] = useState("default"),
     [advanced, setAdvanced] = useState(false),
     [selectedSource, setSelected] = useState<Scene | null>(null),
-    [editing, setEditing] = useState<Scene | null>(null),
+    [editing, setEditing] = useState<{
+      scene: Scene;
+      preview?: { video: string; reference?: string };
+    } | null>(null),
     [upload, setUpload] = useState(false),
     [room, setRoom] = useState<{ id: string; invite?: string } | null>(null),
     [busy, setBusy] = useState(false),
@@ -160,6 +163,14 @@ export default function DubRoom() {
     [feedError, setFeedError] = useState(""),
     [feedVersion, setFeedVersion] = useState(0),
     [submitting, setSubmitting] = useState(false);
+  useEffect(() => {
+    const preview = editing?.preview;
+    if (!preview) return;
+    return () => {
+      URL.revokeObjectURL(preview.video);
+      if (preview.reference) URL.revokeObjectURL(preview.reference);
+    };
+  }, [editing]);
   const focused = view === "editor" || view === "room";
   const authenticatedView = ["saved", "dubs", "templates"].includes(view);
   const filterCount =
@@ -854,8 +865,9 @@ export default function DubRoom() {
             )
           ) : view === "editor" && editing ? (
             <TemplateEditor
-              key={editing.id || editing.video}
-              initial={editing}
+              key={editing.scene.id || editing.scene.video}
+              initial={editing.scene}
+              preview={editing.preview}
               ai={ai}
               leaveGuard={editorGuard}
               onClose={() => navigate("templates", true)}
@@ -1243,7 +1255,7 @@ export default function DubRoom() {
                     onClick={() => {
                       if (requireUser()) {
                         window.history.replaceState({}, "", "/");
-                        setEditing(selected);
+                        setEditing({ scene: selected });
                         window.scrollTo(0, 0);
                         setSelected(null);
                         setView("editor");
@@ -1287,11 +1299,18 @@ export default function DubRoom() {
       <UploadScene
         open={upload}
         onClose={() => setUpload(false)}
-        onUploaded={(s) => {
+        onUploaded={(scene, video, reference) => {
           setUpload(false);
           window.history.replaceState({}, "", "/");
           window.scrollTo(0, 0);
-          setEditing(s);
+          // Keep object URLs out of the scene sent to the server.
+          setEditing({
+            scene,
+            preview: {
+              video: URL.createObjectURL(video),
+              reference: reference && URL.createObjectURL(reference),
+            },
+          });
           setView("editor");
           setRoom(null);
         }}

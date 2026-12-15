@@ -9,6 +9,24 @@ export function validTiming(line: Line, duration: number) {
   return line.start >= 0 && line.end <= duration && line.end - line.start >= minLine - 1e-8;
 }
 
+// Two media elements can start a few frames apart. A seek interrupts audio,
+// so wait for persistent drift and let the decoder settle after a correction.
+export function trackAudioDrift() {
+  let since: number | undefined;
+  let nextCheck = 0;
+  return (now: number, drift: number) => {
+    if (now < nextCheck || Math.abs(drift) <= 0.1) {
+      since = undefined;
+      return false;
+    }
+    since ??= now;
+    if (now - since < 300) return false;
+    since = undefined;
+    nextCheck = now + 1000;
+    return true;
+  };
+}
+
 const millis = (t: number) => Math.round(t * 1000) / 1000;
 
 /** AI timestamps refer to the full file. Subtitle files are scene-relative. */
