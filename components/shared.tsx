@@ -1,5 +1,13 @@
 "use client";
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { useLocale } from "@/lib/locale";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { isCatalogClip, catalogClipUrl } from "@/lib/clip";
 import {
   Play,
   Pause,
@@ -71,11 +79,12 @@ export function Empty({
     </div>
   );
 }
-export function Busy({ text = "Завантажуємо…" }: { text?: string }) {
+export function Busy({ text }: { text?: string }) {
+  const { t: tr } = useLocale();
   return (
     <div className="busy">
       <LoaderCircle className="spin" size={20} />
-      {text}
+      {text ?? tr("Завантажуємо…", "Loading…")}
     </div>
   );
 }
@@ -83,48 +92,106 @@ export function SceneVideo({
   scene,
   videoRef,
   onTime,
+  onReady,
   children,
   disabled = false,
+  interactive = false,
 }: {
   scene: Scene;
   videoRef?: RefObject<HTMLVideoElement | null>;
   onTime?: (time: number) => void;
+  onReady?: (ready: boolean) => void;
   children?: ReactNode;
   disabled?: boolean;
+  interactive?: boolean;
 }) {
+  const { t: tr } = useLocale();
   const ownRef = useRef<HTMLVideoElement>(null),
     ref = videoRef || ownRef;
   const [playing, setPlaying] = useState(false),
     [muted, setMuted] = useState(true),
     [current, setCurrent] = useState(0),
-    [error, setError] = useState("");
+    [error, setError] = useState<[string, string] | null>(null);
+  const [buffer, setBuffer] = useState<{ src: string; url: string }>();
+  const [attempt, setAttempt] = useState(0);
+  const src = scene.video;
+  const local = isCatalogClip(src);
+  const playable = !local ? src : buffer?.src === src ? buffer.url : undefined;
+  const loadError = () =>
+    setError([
+      "Не вдалося завантажити відео. Перевір підключення та повтори спробу.",
+      "Couldn't load the video. Check your connection and try again.",
+    ]);
+  useEffect(() => {
+    if (!local) return;
+    const request = new AbortController();
+    let url: string | undefined;
+    void catalogClipUrl(src, request.signal)
+      .then((result) => {
+        if (request.signal.aborted) return URL.revokeObjectURL(result);
+        url = result;
+        setBuffer({ src, url });
+      })
+      .catch(() => {
+        if (!request.signal.aborted) loadError();
+      });
+    return () => {
+      request.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [src, local, attempt]);
+  const playLabel = playing
+    ? tr("Пауза", "Pause")
+    : tr("Відтворити сцену", "Play scene");
+  async function togglePlay() {
+    const v = ref.current;
+    if (!v || disabled) return;
+    if (!v.paused) return v.pause();
+    if (
+      v.ended ||
+      v.currentTime < scene.offset ||
+      v.currentTime >= scene.offset + scene.duration - 0.1
+    )
+      v.currentTime = scene.offset;
+    try {
+      await v.play();
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      setError([
+        "Відео не відтворюється. Спробуй інший браузер або перевір підключення.",
+        "Playback failed. Try another browser or check your connection.",
+      ]);
+    }
+  }
   return (
     <div className="video-player">
       <div className="video-stage">
         <video
           ref={ref}
           crossOrigin="anonymous"
-          src={scene.video}
+          src={playable}
           poster={scene.image || undefined}
           preload="metadata"
           muted={muted}
           playsInline
           onLoadedMetadata={(e) => {
-            e.currentTarget.currentTime = scene.offset;
-            setError("");
+            if (scene.offset > 0) e.currentTarget.currentTime = scene.offset;
+            setError(null);
+            onReady?.(true);
           }}
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
-          onError={() =>
-            setError(
-              "Не вдалося завантажити відео. Перевір підключення та повтори спробу.",
-            )
-          }
+          onEnded={() => setPlaying(false)}
+          onVolumeChange={(e) => setMuted(e.currentTarget.muted)}
+          onError={() => {
+            onReady?.(false);
+            loadError();
+          }}
           onTimeUpdate={(e) => {
             const v = e.currentTarget;
             const t = Math.max(0, v.currentTime - scene.offset);
             setCurrent(Math.min(t, scene.duration));
-            onTime?.(t);
+            onTime?.(Math.min(t, scene.duration));
             if (t >= scene.duration) {
               v.pause();
             }
@@ -132,12 +199,44 @@ export function SceneVideo({
               v.currentTime = scene.offset;
           }}
         />
+        {!playable && !error && (
+          <div className="video-hit" role="status">
+            <LoaderCircle
+              className="spin"
+              aria-label={tr("Завантажую кліп", "Loading clip")}
+            />
+          </div>
+        )}
+        {interactive && playable && !error && (
+          <button
+            type="button"
+            className="video-hit"
+            tabIndex={-1}
+            aria-hidden="true"
+            onClick={togglePlay}
+            disabled={disabled}
+          >
+            {!playing && (
+              <span>
+                <Play size={22} fill="currentColor" />
+              </span>
+            )}
+          </button>
+        )}
         {children}
         {error && (
           <div className="video-error" role="alert">
-            {error}
-            <Button variant="secondary" onClick={() => ref.current?.load()}>
-              Повторити
+            {tr(...error)}
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setError(null);
+                if (!local) return ref.current?.load();
+                setBuffer(undefined);
+                setAttempt((n) => n + 1);
+              }}
+            >
+              {tr("Повторити", "Try again")}
             </Button>
           </div>
         )}
@@ -146,35 +245,20 @@ export function SceneVideo({
         <Button
           size="icon"
           variant="ghost"
-          aria-label={playing ? "Пауза" : "Відтворити сцену"}
-          disabled={disabled}
-          onClick={async () => {
-            const v = ref.current;
-            if (!v) return;
-            if (playing) v.pause();
-            else {
-              if (v.currentTime >= scene.offset + scene.duration - 0.1)
-                v.currentTime = scene.offset;
-              try {
-                await v.play();
-              } catch {
-                setError(
-                  "Натисни відтворення ще раз після завантаження відео.",
-                );
-              }
-            }
-          }}
+          aria-label={playLabel}
+          disabled={disabled || !playable}
+          onClick={togglePlay}
         >
           {playing ? <Pause /> : <Play />}
         </Button>
         <span>{time(current)}</span>
         <Slider
-          aria-label="Позиція у сцені"
+          aria-label={tr("Позиція у сцені", "Scene position")}
           min={0}
           max={scene.duration}
           step={0.1}
           value={[current]}
-          disabled={disabled}
+          disabled={disabled || !playable}
           onValueChange={([v]) => {
             if (ref.current) ref.current.currentTime = scene.offset + v;
             setCurrent(v);
@@ -185,7 +269,9 @@ export function SceneVideo({
           variant="ghost"
           size="icon"
           aria-label={
-            muted ? "Увімкнути оригінальний звук" : "Вимкнути оригінальний звук"
+            muted
+              ? tr("Увімкнути оригінальний звук", "Unmute original audio")
+              : tr("Вимкнути оригінальний звук", "Mute original audio")
           }
           disabled={disabled}
           onClick={() => setMuted(!muted)}

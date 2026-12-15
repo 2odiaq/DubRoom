@@ -1,52 +1,52 @@
 "use client";
+import { useLocale } from "@/lib/locale";
 import { useEffect, useRef, useState } from "react";
-import {
-  Mic2,
-  Square,
-  Play,
-  Headphones,
-  CheckCircle2,
-  AlertCircle,
-} from "lucide-react";
+import { Mic2, Square, SlidersHorizontal, Headphones, CheckCircle2, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { recordAudio } from "@/lib/audio";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { recordAudio, supportedMime } from "@/lib/audio";
 export function MicCheck({
   onStream,
+  onTesting,
   compact = false,
   locked = false,
 }: {
   onStream?: (s: MediaStream | null) => void;
+  onTesting?: (value: boolean) => void;
   compact?: boolean;
   locked?: boolean;
 }) {
+  const { t: tr, message: localizeError } = useLocale();
   const [level, setLevel] = useState(0),
     [active, setActive] = useState(false),
-    [error, setError] = useState(""),
+    [error, setError] = useState<string | [string, string]>(""),
     [devices, setDevices] = useState<MediaDeviceInfo[]>([]),
     [device, setDevice] = useState("default"),
     [busy, setBusy] = useState(false),
+    [expanded, setExpanded] = useState(false),
+    [testProgress, setTestProgress] = useState<number | null>(null),
     [sample, setSample] = useState("");
   const stream = useRef<MediaStream | null>(null),
     context = useRef<AudioContext | null>(null),
     frame = useRef(0),
     abort = useRef<AbortController | null>(null),
     sampleRef = useRef("");
-  const alive = useRef(true),
-    generation = useRef(0);
+  const alive = useRef(true);
   const onStreamRef = useRef(onStream);
-  onStreamRef.current = onStream;
+  useEffect(() => {
+    onStreamRef.current = onStream;
+  }, [onStream]);
+  useEffect(() => {
+    if (locked) abort.current?.abort();
+  }, [locked]);
   const stop = () => {
     abort.current?.abort();
     cancelAnimationFrame(frame.current);
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
+    if (sampleRef.current) URL.revokeObjectURL(sampleRef.current);
+    sampleRef.current = "";
+    setSample("");
     void context.current?.close();
     context.current = null;
     onStreamRef.current?.(null);
@@ -57,7 +57,6 @@ export function MicCheck({
     alive.current = true;
     return () => {
       alive.current = false;
-      generation.current++;
       abort.current?.abort();
       cancelAnimationFrame(frame.current);
       stream.current?.getTracks().forEach((t) => t.stop());
@@ -67,13 +66,19 @@ export function MicCheck({
     };
   }, []);
   async function connect(selected = device) {
-    const ticket = ++generation.current;
     setBusy(true);
     setError("");
     stop();
     try {
       if (!navigator.mediaDevices?.getUserMedia)
-        throw new Error("Для мікрофона потрібен HTTPS або localhost.");
+        throw new Error(
+          tr(
+            "Для мікрофона потрібен HTTPS або localhost.",
+            "Microphone access requires HTTPS or localhost.",
+          ),
+        );
+      if (!supportedMime())
+        throw new Error("Цей браузер не підтримує запис. Спробуй Chrome, Edge або Safari.");
       const s = await navigator.mediaDevices.getUserMedia({
         audio: {
           deviceId: selected === "default" ? undefined : { exact: selected },
@@ -82,7 +87,7 @@ export function MicCheck({
           autoGainControl: false,
         },
       });
-      if (!alive.current || ticket !== generation.current) {
+      if (!alive.current) {
         s.getTracks().forEach((t) => t.stop());
         return;
       }
@@ -91,9 +96,13 @@ export function MicCheck({
         t.addEventListener(
           "ended",
           () => {
-            if (alive.current) {
+            if (alive.current && stream.current === s) {
               stop();
-              setError("Мікрофон від’єднано. Під’єднай його знову.");
+              setDevice("default");
+              setError([
+                "Мікрофон від’єднано. Під’єднай його знову.",
+                "Microphone disconnected. Reconnect it to continue.",
+              ]);
             }
           },
           { once: true },
@@ -101,7 +110,7 @@ export function MicCheck({
       );
       context.current = new AudioContext();
       await context.current.resume();
-      if (!alive.current || ticket !== generation.current) {
+      if (!alive.current || stream.current !== s) {
         s.getTracks().forEach((t) => t.stop());
         return;
       }
@@ -121,40 +130,43 @@ export function MicCheck({
         frame.current = requestAnimationFrame(tick);
       };
       frame.current = requestAnimationFrame(tick);
-      setDevices(
-        (await navigator.mediaDevices.enumerateDevices()).filter(
-          (d) => d.kind === "audioinput",
-        ),
-      );
+      const inputs = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      if (!alive.current || stream.current !== s) return;
+      setDevices(inputs.filter((d) => d.kind === "audioinput" && d.deviceId));
       setActive(true);
       onStreamRef.current?.(s);
     } catch (e) {
       stop();
+      setDevice("default");
       setError(
         e instanceof Error && e.name === "NotAllowedError"
-          ? "Доступ до мікрофона не надано. Дозволь його у налаштуваннях цього сайту."
-          : e instanceof Error && e.name === "NotFoundError"
-            ? "Мікрофон не знайдено. Під’єднай його та спробуй ще раз."
+          ? [
+              "Доступ до мікрофона не надано. Дозволь його у налаштуваннях цього сайту.",
+              "Allow microphone access in this site's settings.",
+            ]
+          : e instanceof Error && (e.name === "NotFoundError" || e.name === "OverconstrainedError")
+            ? [
+                "Мікрофон не знайдено. Під’єднай його та спробуй ще раз.",
+                "No microphone found. Connect one and try again.",
+              ]
             : e instanceof Error
               ? e.message
-              : "Мікрофон недоступний.",
+              : ["Мікрофон недоступний.", "Microphone unavailable."],
       );
     } finally {
       setBusy(false);
     }
   }
   async function test() {
-    if (!stream.current) return;
+    if (!stream.current || locked || busy) return;
     setBusy(true);
+    setTestProgress(0);
+    onTesting?.(true);
     setError("");
     abort.current = new AbortController();
     try {
-      const result = await recordAudio(
-        stream.current,
-        4,
-        abort.current.signal,
-        () => {},
-      );
+      const result = await recordAudio(stream.current, 4, abort.current.signal, setTestProgress);
+      if (!alive.current || abort.current.signal.aborted) return;
       if (sampleRef.current) URL.revokeObjectURL(sampleRef.current);
       sampleRef.current = URL.createObjectURL(result.blob);
       setSample(sampleRef.current);
@@ -162,46 +174,61 @@ export function MicCheck({
       if (e instanceof Error && e.name !== "AbortError") setError(e.message);
     } finally {
       setBusy(false);
+      setTestProgress(null);
+      onTesting?.(false);
     }
   }
+  const showSettings = !compact || expanded;
   return (
     <div className={`mic-check ${compact ? "compact" : ""}`}>
-      <div className="panel-title">
-        <Headphones size={19} />
-        <h3>Перевірка мікрофона</h3>
-        {active && <CheckCircle2 size={17} className="success" />}
+      <div className="panel-title mic-title">
+        {active ? <CheckCircle2 size={17} className="success" /> : <Headphones size={19} />}
+        <h3>
+          {compact && active
+            ? tr("Мікрофон увімкнено", "Microphone on")
+            : tr("Перевірка мікрофона", "Microphone check")}
+        </h3>
       </div>
-      <p className="muted">
-        Одягни навушники, щоб звук сцени не потрапляв у запис.
-      </p>
+      {(!active || showSettings) && (
+        <p className="muted">
+          {tr(
+            "Одягни навушники, щоб звук сцени не потрапляв у запис.",
+            "Wear headphones to keep the scene audio out of your recording.",
+          )}
+        </p>
+      )}
       {active ? (
         <>
-          <Select
-            value={device}
-            onValueChange={(v) => {
-              setDevice(v);
-              void connect(v);
-            }}
-            disabled={busy || locked}
-          >
-            <SelectTrigger className="full-width" aria-label="Мікрофон">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="default">Мікрофон за замовчуванням</SelectItem>
-              {devices
-                .filter((d) => d.deviceId !== "default")
-                .map((d) => (
-                  <SelectItem key={d.deviceId} value={d.deviceId}>
-                    {d.label || "Мікрофон"}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
+          {showSettings && (
+            <Select
+              value={device}
+              onValueChange={(v) => {
+                setDevice(v);
+                void connect(v);
+              }}
+              disabled={busy || locked}
+            >
+              <SelectTrigger className="full-width" aria-label={tr("Мікрофон", "Microphone")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="default">
+                  {tr("Мікрофон за замовчуванням", "Default microphone")}
+                </SelectItem>
+                {devices
+                  .filter((d) => d.deviceId !== "default")
+                  .map((d) => (
+                    <SelectItem key={d.deviceId} value={d.deviceId}>
+                      {d.label || tr("Мікрофон", "Microphone")}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          )}
           <div
             className="mic-meter"
             role="meter"
-            aria-label="Рівень мікрофона"
+            aria-label={tr("Рівень мікрофона", "Microphone level")}
             aria-valuenow={Math.round(level)}
             aria-valuemin={0}
             aria-valuemax={100}
@@ -210,48 +237,69 @@ export function MicCheck({
               <span
                 key={i}
                 style={{
-                  background:
-                    (i * 100) / 30 < level
-                      ? level > 90
-                        ? "#fb7185"
-                        : "#b8ed95"
-                      : undefined,
+                  background: (i * 100) / 30 < level ? (level > 90 ? "#fb7185" : "#b8ed95") : undefined,
                 }}
               />
             ))}
           </div>
           <div className="mic-label">
             {level > 90
-              ? "Надто голосно — відсунь мікрофон"
+              ? tr("Надто голосно — відсунь мікрофон", "Too loud. Move the microphone farther away.")
               : level > 7
-                ? "Тебе добре чути"
-                : "Скажи кілька слів"}
+                ? tr("Тебе добре чути", "Your level is good")
+                : tr("Скажи кілька слів", "Say a few words")}
           </div>
-          <div className="button-row">
+          {compact && (
             <Button
-              variant="secondary"
-              onClick={test}
+              variant="ghost"
+              className="mic-expand"
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
               disabled={busy || locked}
             >
-              <Mic2 />
-              {busy ? "Записуємо 4 секунди…" : "Тестовий запис"}
+              <SlidersHorizontal />
+              {expanded ? tr("Згорнути", "Collapse") : tr("Тест і налаштування", "Test & settings")}
             </Button>
-            <Button variant="ghost" onClick={stop} disabled={busy || locked}>
-              Вимкнути
-            </Button>
-          </div>
-          {sample && <audio controls src={sample} className="full-width" />}
+          )}
+          {showSettings && (
+            <div className="button-row">
+              <Button
+                variant="secondary"
+                onClick={testProgress === null ? test : () => abort.current?.abort()}
+                disabled={locked}
+              >
+                {testProgress === null ? <Mic2 /> : <Square />}
+                {testProgress === null
+                  ? tr("Тестовий запис · 4 с", "Record a test · 4 s")
+                  : tr(
+                      `Скасувати · ${Math.ceil(4 * (1 - testProgress))} с`,
+                      `Cancel · ${Math.ceil(4 * (1 - testProgress))} s`,
+                    )}
+              </Button>
+              <Button variant="ghost" onClick={stop} disabled={busy || locked}>
+                {tr("Вимкнути", "Turn off")}
+              </Button>
+            </div>
+          )}
+          {showSettings && sample && !locked && testProgress === null && (
+            <audio
+              controls
+              aria-label={tr("Тестовий запис", "Test recording")}
+              src={sample}
+              className="full-width"
+            />
+          )}
         </>
       ) : (
-        <Button onClick={() => connect()} disabled={busy || locked}>
+        <Button className="mic-connect" onClick={() => connect()} disabled={busy || locked}>
           <Mic2 />
-          {busy ? "Підключаємо…" : "Увімкнути мікрофон"}
+          {busy ? tr("Підключаємо…", "Connecting…") : tr("Увімкнути мікрофон", "Enable microphone")}
         </Button>
       )}
       {error && (
         <p className="inline-error" role="alert">
           <AlertCircle size={16} />
-          {error}
+          {Array.isArray(error) ? tr(...error) : localizeError(error)}
         </p>
       )}
     </div>

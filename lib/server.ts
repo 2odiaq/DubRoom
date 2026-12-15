@@ -1,9 +1,24 @@
 import { z } from "zod";
-import { scenes } from "./scenes";
+import { catalogAssets, resolveCatalogAssets, scenes } from "./scenes";
+import { readLocale, localeCookie, type Locale } from "./language";
+import { starterScene } from "./starter-language";
 import { fairAssign, sceneSchema } from "./domain";
-import type { Scene, User } from "./types";
+import type { Member, Scene, User } from "./types";
+import type {
+  media,
+  members,
+  posts,
+  processing,
+  sessions,
+  templates,
+} from "../db/schema";
 type Runtime = { DB?: D1Database; BUCKET?: R2Bucket; OPENAI_API_KEY?: string };
-type Row = Record<string, any>;
+type SessionRow = typeof sessions.$inferSelect;
+type MediaRow = typeof media.$inferSelect;
+type TemplateRow = typeof templates.$inferSelect;
+type PostRow = typeof posts.$inferSelect;
+type SnapshotRow = Pick<SessionRow, "snapshot">;
+type CountRow = { n: number };
 class HttpError extends Error {
   constructor(
     public status: number,
@@ -35,6 +50,40 @@ async function hash(value: string) {
     .join("");
 }
 const shortText = z.string().trim().min(1).max(1000);
+// The browser supplies the MIME type. Check the container header before
+// storing the file or forwarding a clip to the transcription service.
+async function matchesContainer(file: File, mime: string) {
+  const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const header = String.fromCharCode(...bytes);
+  const fourCC = header.slice(4, 8);
+  switch (mime) {
+    case "image/jpeg":
+      return header.startsWith("\xff\xd8\xff");
+    case "image/png":
+      return header.startsWith("\x89PNG\r\n\x1a\n");
+    case "image/webp":
+      return header.startsWith("RIFF") && header.endsWith("WEBP");
+    case "audio/wav":
+    case "audio/x-wav":
+      return header.startsWith("RIFF") && header.endsWith("WAVE");
+    case "audio/ogg":
+      return header.startsWith("OggS");
+    case "audio/mpeg":
+      return (
+        header.startsWith("ID3") ||
+        (bytes[0] === 255 && (bytes[1] & 224) === 224)
+      );
+    case "video/webm":
+    case "audio/webm":
+      return header.startsWith("\x1a\x45\xdf\xa3");
+    case "video/mp4":
+    case "audio/mp4":
+    case "video/quicktime":
+      return ["ftyp", "moov", "mdat", "wide", "free"].includes(fourCC);
+    default:
+      return false;
+  }
+}
 export async function handleApi(
   request: Request,
   identity: User | null,
@@ -42,6 +91,13 @@ export async function handleApi(
 ): Promise<Response> {
   try {
     const url = new URL(request.url);
+    const languagePreference = (request.headers.get("cookie") ?? "")
+      .split(";")
+      .map((cookie) => cookie.trim())
+      .find((cookie) => cookie.startsWith(localeCookie + "="));
+    const locale = readLocale(
+      languagePreference?.slice(localeCookie.length + 1),
+    );
     const path = url.pathname
       .replace(/^\/api\//, "")
       .split("/")
@@ -56,25 +112,33 @@ export async function handleApi(
     }
     const db = env.DB;
     if (!db) fail(503, "Сховище тимчасово недоступне. Спробуй пізніше.");
-    const q = (sql: string, ...args: any[]) => db!.prepare(sql).bind(...args);
-    const one = async (sql: string, ...args: any[]) =>
-      await q(sql, ...args).first<Row>();
-    const all = async (sql: string, ...args: any[]) =>
-      (await q(sql, ...args).all<Row>()).results;
+    const q = (sql: string, ...args: unknown[]) =>
+      db.prepare(sql).bind(...args);
+    const one = <T = Record<string, unknown>>(
+      sql: string,
+      ...args: unknown[]
+    ) => q(sql, ...args).first<T>();
+    const all = async <T = Record<string, unknown>>(
+      sql: string,
+      ...args: unknown[]
+    ) => (await q(sql, ...args).all<T>()).results;
     const now = Date.now();
     let user = identity;
-    if (user) {
-      await q(
-        "INSERT INTO profiles(id,name,created_at) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING",
-        user.id,
-        user.name.slice(0, 50),
-        now,
-      ).run();
-      const profile = await one(
+    // Polls and media requests only use the authenticated ID. Avoid a profile
+    // write on every 2.5-second poll and every video byte range.
+    if (user && (resource === "bootstrap" || request.method === "POST")) {
+      const profile = await one<{ name: string }>(
         "SELECT name FROM profiles WHERE id=?",
         user.id,
       );
-      user = { ...user, name: profile!.name };
+      user = { ...user, name: profile?.name ?? user.name.slice(0, 50) };
+      if (!profile)
+        await q(
+          "INSERT INTO profiles(id,name,created_at) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING",
+          user.id,
+          user.name,
+          now,
+        ).run();
     }
     const auth = () =>
       user || fail(401, "Увійди, щоб зберігати сцени й записувати озвучення.");
@@ -115,108 +179,122 @@ export async function handleApi(
         }
         chunks.push(value);
       }
-      return new Response(new Blob(chunks as BlobPart[]), {
-        headers: { "content-type": request.headers.get("content-type") || "" },
-      }).formData();
+      try {
+        return await new Response(new Blob(chunks as BlobPart[]), {
+          headers: {
+            "content-type": request.headers.get("content-type") || "",
+          },
+        }).formData();
+      } catch {
+        return fail(400, "Некоректний формат даних.");
+      }
     };
-    const member = async (sid: string) => {
-      const u = auth();
-      const s = await one(
+    const memberQuery = (sid: string) =>
+      q(
         "SELECT s.* FROM sessions s JOIN members m ON m.session_id=s.id WHERE s.id=? AND m.user_id=?",
         sid,
-        u.id,
+        auth().id,
       );
-      if (!s)
-        fail(
-          403,
-          "Кімната недоступна. Скористайся запрошенням від її ведучого.",
-        );
-      return s!;
-    };
-    const host = (s: Row) => {
+    const requireRoom = (s?: SessionRow | null) =>
+      s ??
+      fail(403, "Кімната недоступна. Скористайся запрошенням від її ведучого.");
+    const member = async (sid: string) =>
+      requireRoom(await memberQuery(sid).first<SessionRow>());
+    const host = (s: SessionRow) => {
       if (s.host_id !== auth().id)
         fail(403, "Ця дія доступна ведучому кімнати.");
     };
-    const sceneById = async (tid: string) => {
+    const snapshot = (row: SnapshotRow) =>
+      resolveCatalogAssets(JSON.parse(row.snapshot) as Scene);
+    const catalogScene = async (tid: string, language: Locale = locale) => {
       const built = scenes.find((s) => s.id === tid);
-      if (built) return built;
-      const s = await one(
-        "SELECT * FROM templates WHERE id=? AND (visibility IN ('public','unlisted') OR owner_id=?)",
+      if (built) return starterScene(built, language);
+      const s = await one<SnapshotRow>(
+        "SELECT snapshot FROM templates WHERE id=? AND (visibility IN ('public','unlisted') OR owner_id=?)",
         tid,
         user?.id || "",
       );
-      if (!s) {
-        const shared = await one(
-          "SELECT snapshot FROM posts WHERE json_extract(snapshot,'$.id')=? AND visibility='public' ORDER BY created_at DESC LIMIT 1",
-          tid,
-        );
-        if (shared) return JSON.parse(shared.snapshot) as Scene;
-        const prior = user
-          ? await one(
-              "SELECT s.snapshot FROM sessions s JOIN members m ON m.session_id=s.id WHERE s.template_id=? AND m.user_id=? ORDER BY s.created_at DESC LIMIT 1",
-              tid,
-              user.id,
-            )
-          : null;
-        if (prior) return JSON.parse(prior.snapshot) as Scene;
-        fail(404, "Сцену не знайдено.");
-      }
-      return JSON.parse(s.snapshot) as Scene;
+      return s ? snapshot(s) : null;
     };
-    const snapshot = (s: Row) => JSON.parse(s.snapshot) as Scene;
-    const sessionData = async (s: Row) => {
-      const [members, takes, states, messages] = await Promise.all([
-        all(
+    // A rematch may use a previously shared snapshot. A template link and a
+    // saved bookmark must always respect the current template visibility.
+    const sceneById = async (tid: string, language: Locale = locale) => {
+      const current = await catalogScene(tid, language);
+      if (current) return current;
+      const shared = await one<SnapshotRow>(
+        "SELECT snapshot FROM posts WHERE json_extract(snapshot,'$.id')=? AND visibility='public' ORDER BY created_at DESC LIMIT 1",
+        tid,
+      );
+      if (shared) return snapshot(shared);
+      const prior = user
+        ? await one<SnapshotRow>(
+            "SELECT s.snapshot FROM sessions s JOIN members m ON m.session_id=s.id WHERE s.template_id=? AND m.user_id=? ORDER BY s.created_at DESC LIMIT 1",
+            tid,
+            user.id,
+          )
+        : null;
+      if (prior) return snapshot(prior);
+      fail(404, "Сцену не знайдено.");
+    };
+    const sessionData = async (sid: string) => {
+      // One D1 transaction per ordinary poll. The room revision, selected
+      // takes and participant list must describe the same point in time.
+      const [room, roster, recordings, selections, chat] = await db.batch([
+        memberQuery(sid),
+        q(
           "SELECT user_id,name,ready,publish_ok,last_seen FROM members WHERE session_id=? ORDER BY joined_at",
-          s.id,
+          sid,
         ),
-        all(
+        q(
           "SELECT id,line_id,user_id,media_id,duration,created_at FROM takes WHERE session_id=? ORDER BY created_at",
-          s.id,
+          sid,
         ),
-        all(
+        q(
           "SELECT line_id,take_id,status FROM line_states WHERE session_id=?",
-          s.id,
+          sid,
         ),
-        all(
+        q(
           "SELECT id,name,text,created_at FROM (SELECT id,name,text,created_at FROM messages WHERE session_id=? ORDER BY created_at DESC LIMIT 100) ORDER BY created_at",
-          s.id,
+          sid,
         ),
       ]);
+      const s = requireRoom(room.results[0] as SessionRow | undefined);
       const { invite_hash, ...safe } = s;
       void invite_hash;
       return {
         ...safe,
         snapshot: snapshot(s),
         assignments: JSON.parse(s.assignments),
-        members,
-        takes,
-        states,
-        messages,
+        members: roster.results as Member[],
+        takes: recordings.results,
+        states: selections.results,
+        messages: chat.results,
         server_now: Date.now(),
       };
     };
     const mediaPermission = async (mid: string) => {
-      const m = await one("SELECT * FROM media WHERE id=?", mid);
+      const m = await one<MediaRow>("SELECT * FROM media WHERE id=?", mid);
       if (!m) fail(404, "Файл не знайдено.");
-      if (m!.owner_id === user?.id) return m!;
+      if (m.owner_id === user?.id) return m;
       if (
-        m!.session_id &&
+        m.session_id &&
         user &&
         (await one(
           "SELECT 1 FROM members WHERE session_id=? AND user_id=?",
-          m!.session_id,
+          m.session_id,
           user.id,
         ))
       )
-        return m!;
-      if (
-        await one(
-          "SELECT 1 FROM posts WHERE media_id=? AND visibility IN ('public','unlisted')",
+        return m;
+      if (m.kind === "take") fail(403, "Цей файл приватний.");
+      if (m.kind === "render") {
+        const shared = await one(
+          "SELECT 1 FROM posts WHERE media_id=? AND visibility IN ('public','unlisted') LIMIT 1",
           mid,
-        )
-      )
-        return m!;
+        );
+        if (!shared) fail(403, "Цей файл приватний.");
+        return m;
+      }
       const target = `/api/media/${mid}`;
       if (
         await one(
@@ -226,7 +304,7 @@ export async function handleApi(
           target,
         )
       )
-        return m!;
+        return m;
       if (
         user &&
         (await one(
@@ -237,15 +315,18 @@ export async function handleApi(
           target,
         ))
       )
-        return m!;
+        return m;
       fail(403, "Цей файл приватний.");
     };
     const checkOwnedAsset = async (value: string, kind: string) => {
       if (!value && kind !== "clip") return;
-      if (scenes.some((s) => s.video === value || s.image === value)) return;
+      if (kind === "clip" && catalogAssets.some((s) => s.video === value))
+        return;
+      if (kind === "thumb" && catalogAssets.some((s) => s.image === value))
+        return;
       const match = value.match(/^\/api\/media\/([a-zA-Z0-9-]{10,80})$/);
       if (!match) fail(400, "Використай завантажений у DubRoom файл.");
-      const m = await one(
+      const m = await one<MediaRow>(
         "SELECT * FROM media WHERE id=? AND owner_id=?",
         match![1],
         auth().id,
@@ -258,7 +339,6 @@ export async function handleApi(
       kind: string,
       sid: string | null,
       duration = 0,
-      fixedId?: string,
       contributors: string[] = [],
     ) => {
       const u = auth();
@@ -281,31 +361,35 @@ export async function handleApi(
       const limit = kind === "thumb" ? 3 : kind === "take" ? 10 : 25;
       if (!file.size || file.size > limit * 1024 * 1024)
         fail(413, `Максимальний розмір: ${limit} МБ.`);
-      const total = await one(
-        "SELECT COALESCE(SUM(bytes),0) total FROM media WHERE owner_id=?",
+      if (!(await matchesContainer(file, mime)))
+        fail(400, "Непідтримуваний формат файлу.");
+      const mid = uid();
+      // Check and reserve the quota in a single statement. Two simultaneous
+      // recordings must not both claim the same remaining space.
+      const reservation = await q(
+        `INSERT INTO media(id,owner_id,session_id,kind,mime,bytes,duration,created_at,contributors)
+         SELECT ?,?,?,?,?,?,?,?,?
+         WHERE (SELECT COALESCE(SUM(bytes),0) FROM media WHERE owner_id=?) <= ?`,
+        mid,
         u.id,
-      );
-      if (total!.total + file.size > 500 * 1024 * 1024)
+        sid,
+        kind,
+        mime,
+        file.size,
+        duration,
+        now,
+        JSON.stringify(contributors),
+        u.id,
+        500 * 1024 * 1024 - file.size,
+      ).run();
+      if (!reservation.meta.changes)
         fail(413, "Досягнуто ліміту сховища: 500 МБ.");
-      const mid = fixedId || uid();
-      await env.BUCKET!.put(mid, file.stream(), {
-        httpMetadata: { contentType: mime },
-      });
       try {
-        await q(
-          "INSERT INTO media(id,owner_id,session_id,kind,mime,bytes,duration,created_at,contributors) VALUES(?,?,?,?,?,?,?,?,?)",
-          mid,
-          u.id,
-          sid,
-          kind,
-          mime,
-          file.size,
-          duration,
-          now,
-          JSON.stringify(contributors),
-        ).run();
+        await env.BUCKET.put(mid, file.stream(), {
+          httpMetadata: { contentType: mime },
+        });
       } catch (error) {
-        await env.BUCKET!.delete(mid);
+        await q("DELETE FROM media WHERE id=?", mid).run();
         throw error;
       }
       return mid;
@@ -315,23 +399,39 @@ export async function handleApi(
       await env.BUCKET?.delete(mid);
     };
     if (resource === "bootstrap" && request.method === "GET") {
-      const templates = await all(
-        "SELECT snapshot FROM templates WHERE visibility='public' OR owner_id=? ORDER BY created_at DESC LIMIT 200",
+      const templates = await all<SnapshotRow>(
+        `SELECT t.snapshot FROM templates t
+         LEFT JOIN saved b ON b.template_id=t.id AND b.user_id=?
+         WHERE t.visibility='public' OR t.owner_id=? OR
+               (t.visibility='unlisted' AND b.template_id IS NOT NULL)
+         ORDER BY (b.template_id IS NOT NULL OR t.owner_id=?) DESC,t.created_at DESC LIMIT 200`,
+        user?.id || "",
+        user?.id || "",
         user?.id || "",
       );
       const saved = user
-        ? await all("SELECT template_id FROM saved WHERE user_id=?", user.id)
-        : [];
-      const sessions = user
-        ? await all(
-            "SELECT s.id,s.title,s.phase,s.mode,s.created_at,json_extract(s.snapshot,'$.image') image,(SELECT COUNT(*) FROM line_states l WHERE l.session_id=s.id AND l.status='approved') approved,json_array_length(s.snapshot,'$.lines') total FROM sessions s JOIN members m ON m.session_id=s.id WHERE m.user_id=? ORDER BY s.created_at DESC LIMIT 100",
+        ? await all<{ template_id: string }>(
+            "SELECT template_id FROM saved WHERE user_id=?",
             user.id,
           )
         : [];
+      const sessions = user
+        ? await all(
+            "SELECT s.id,s.title,s.template_id,s.phase,s.mode,s.created_at,json_extract(s.snapshot,'$.image') image,(SELECT COUNT(*) FROM line_states l WHERE l.session_id=s.id AND l.status='approved') approved,json_array_length(s.snapshot,'$.lines') total FROM sessions s JOIN members m ON m.session_id=s.id WHERE m.user_id=? ORDER BY s.created_at DESC LIMIT 100",
+            user.id,
+          )
+        : [];
+      const catalog = [
+        ...scenes.map((scene) => starterScene(scene, locale)),
+        ...templates.map(snapshot),
+      ];
+      const available = new Set(catalog.map((scene) => scene.id));
       return json({
         user,
-        scenes: [...scenes, ...templates.map((t) => JSON.parse(t.snapshot))],
-        saved: saved.map((s) => s.template_id),
+        scenes: catalog,
+        saved: saved
+          .map((s) => s.template_id)
+          .filter((id) => available.has(id)),
         sessions,
         ai: !!env.OPENAI_API_KEY,
       });
@@ -350,7 +450,8 @@ export async function handleApi(
       const b = z
         .object({ id: z.string().max(100), saved: z.boolean() })
         .parse(await body());
-      await sceneById(b.id);
+      if (b.saved && !(await catalogScene(b.id)))
+        fail(404, "Сцену не знайдено.");
       await (
         b.saved
           ? q(
@@ -431,16 +532,67 @@ export async function handleApi(
       const mid = await storeFile(file as File, kind, null, duration);
       return json({ id: mid, url: `/api/media/${mid}` }, 201);
     }
-    if (resource === "templates" && request.method === "POST") {
+    if (resource === "templates" && id && !action && request.method === "GET") {
+      const scene = await catalogScene(id);
+      if (!scene) fail(404, "Сцену не знайдено.");
+      return json(scene);
+    }
+    const writeTemplate = async (scene: Scene, expectedVersion: number) => {
+      const owner = auth().id;
+      const serialized = JSON.stringify(scene);
+      // Saving and removing a public link both advance the version. An editor
+      // opened before a privacy change cannot accidentally republish it.
+      const [saved] = await db.batch([
+        expectedVersion
+          ? q(
+              `UPDATE templates SET title=?,visibility=?,version=?,snapshot=?
+               WHERE id=? AND owner_id=? AND version=?`,
+              scene.title,
+              scene.visibility,
+              scene.version,
+              serialized,
+              scene.id,
+              owner,
+              expectedVersion,
+            )
+          : q(
+              `INSERT INTO templates(id,owner_id,title,visibility,version,snapshot,created_at)
+               VALUES(?,?,?,?,?,?,?)`,
+              scene.id,
+              owner,
+              scene.title,
+              scene.visibility,
+              scene.version,
+              serialized,
+              now,
+            ),
+        q(
+          `INSERT INTO template_versions(template_id,version,snapshot,created_at)
+           SELECT id,version,snapshot,? FROM templates WHERE id=? AND version=?
+           ON CONFLICT(template_id,version) DO NOTHING`,
+          now,
+          scene.id,
+          scene.version,
+        ),
+      ]);
+      if (!saved.meta.changes)
+        fail(409, "Шаблон уже змінився. Перезавантаж його перед збереженням.");
+    };
+    if (resource === "templates" && !id && request.method === "POST") {
       const u = auth();
-      const b = sceneSchema.parse(await body());
+      const b = resolveCatalogAssets(sceneSchema.parse(await body()));
       await checkOwnedAsset(b.video, "clip");
       await checkOwnedAsset(b.image, "thumb");
       if (b.background) await checkOwnedAsset(b.background, "background");
+      const bundled = catalogAssets.find((scene) => scene.video === b.video);
+      if (bundled && b.offset + b.duration > bundled.duration + 0.01)
+        fail(400, "Перевір персонажа й таймінги репліки.");
       let existing = b.id
-        ? await one("SELECT * FROM templates WHERE id=?", b.id)
+        ? await one<TemplateRow>("SELECT * FROM templates WHERE id=?", b.id)
         : null;
       if (existing && existing.owner_id !== u.id) existing = null;
+      if (existing && b.version !== existing.version)
+        fail(409, "Шаблон уже змінився. Перезавантаж його перед збереженням.");
       const tid = existing ? existing.id : uid();
       const version = existing ? existing.version + 1 : 1;
       const result = {
@@ -449,54 +601,26 @@ export async function handleApi(
         version,
         owner: u.id,
         author: u.name,
+        source: bundled?.source ?? "",
+        license: bundled?.license ?? b.license,
         visibility: b.visibility || "private",
       };
-      if (existing && b.version !== existing.version)
-        fail(409, "Шаблон уже змінився. Перезавантаж його перед збереженням.");
-      await db!.batch([
-        existing
-          ? q(
-              "UPDATE templates SET title=?,visibility=?,version=?,snapshot=? WHERE id=?",
-              b.title,
-              result.visibility,
-              version,
-              JSON.stringify(result),
-              tid,
-            )
-          : q(
-              "INSERT INTO templates(id,owner_id,title,visibility,version,snapshot,created_at) VALUES(?,?,?,?,?,?,?)",
-              tid,
-              u.id,
-              b.title,
-              result.visibility,
-              version,
-              JSON.stringify(result),
-              now,
-            ),
-        q(
-          "INSERT INTO template_versions(template_id,version,snapshot,created_at) VALUES(?,?,?,?)",
-          tid,
-          version,
-          JSON.stringify(result),
-          now,
-        ),
-      ]);
+      await writeTemplate(result, existing?.version ?? 0);
       return json({ scene: result }, 201);
     }
     if (resource === "templates" && id && request.method === "DELETE") {
       const u = auth();
-      const t = await one(
+      const t = await one<TemplateRow>(
         "SELECT * FROM templates WHERE id=? AND owner_id=?",
         id,
         u.id,
       );
       if (!t) fail(403, "Шаблон недоступний.");
-      const s = { ...JSON.parse(t!.snapshot), visibility: "private" };
-      await q(
-        "UPDATE templates SET visibility='private',snapshot=? WHERE id=?",
-        JSON.stringify(s),
-        id,
-      ).run();
+      if (t.visibility !== "private")
+        await writeTemplate(
+          { ...snapshot(t), visibility: "private", version: t.version + 1 },
+          t.version,
+        );
       return json({ ok: true });
     }
     if (resource === "sessions" && !id && request.method === "POST") {
@@ -504,13 +628,14 @@ export async function handleApi(
       const b = z
         .object({
           templateId: z.string().max(100),
+          locale: z.enum(["en", "uk"]).optional(),
           postId: z.string().uuid().optional(),
           solo: z.boolean().optional(),
           mode: z.enum(["studio", "improv", "live", "blind"]).optional(),
         })
         .parse(await body());
       const sharedPost = b.postId
-        ? await one(
+        ? await one<SnapshotRow>(
             "SELECT snapshot FROM posts WHERE id=? AND (visibility IN ('public','unlisted') OR user_id=?)",
             b.postId,
             u.id,
@@ -518,8 +643,8 @@ export async function handleApi(
         : null;
       if (b.postId && !sharedPost) fail(404, "Озвучення недоступне.");
       const s = sharedPost
-        ? (JSON.parse(sharedPost.snapshot) as Scene)
-        : await sceneById(b.templateId);
+        ? snapshot(sharedPost)
+        : await sceneById(b.templateId, b.locale);
       const sid = uid();
       const invite = uid() + uid();
       const assignments = b.solo
@@ -550,16 +675,18 @@ export async function handleApi(
           now,
         ),
       ]);
-      return json(
-        { id: sid, invite, session: await sessionData(await member(sid)) },
-        201,
-      );
+      return json({ id: sid, invite, session: await sessionData(sid) }, 201);
     }
     if (resource === "sessions" && id) {
+      if (request.method !== "GET" && request.method !== "POST")
+        fail(405, "Дію не знайдено.");
       if (action === "join" && request.method === "POST") {
         const u = auth();
         const b = z.object({ invite: z.string().max(100) }).parse(await body());
-        const s = await one("SELECT * FROM sessions WHERE id=?", id);
+        const s = await one<SessionRow>(
+          "SELECT * FROM sessions WHERE id=?",
+          id,
+        );
         if (!s) fail(404, "Кімнату не знайдено.");
         const existing = await one(
           "SELECT 1 FROM members WHERE session_id=? AND user_id=?",
@@ -571,67 +698,88 @@ export async function handleApi(
             fail(403, "Ведучий закрив кімнату для нових учасників.");
           if (s!.invite_hash !== (await hash(b.invite)))
             fail(403, "Запрошення недійсне. Попроси нове посилання.");
-          const count = await one(
-            "SELECT COUNT(*) n FROM members WHERE session_id=?",
-            id,
-          );
-          if (count!.n >= 8) fail(409, "У кімнаті вже 8 учасників.");
-          await q(
-            "INSERT INTO members(session_id,user_id,name,joined_at,last_seen) VALUES(?,?,?,?,?)",
-            id,
+          // Recheck the invitation, lock and capacity at insertion time. Two
+          // tabs joining as the same guest are also a normal retry.
+          const joined = await q(
+            `INSERT INTO members(session_id,user_id,name,joined_at,last_seen)
+             SELECT id,?,?,?,? FROM sessions
+             WHERE id=? AND locked=0 AND invite_hash=?
+               AND (SELECT COUNT(*) FROM members WHERE session_id=?) < 8
+             ON CONFLICT(session_id,user_id) DO NOTHING`,
             u.id,
             u.name,
             now,
             now,
-          ).run();
-        }
-        return json(await sessionData(await member(id)));
-      }
-      let s = await member(id);
-      const u = auth();
-      const scene = snapshot(s);
-      if (request.method === "GET") {
-        await q(
-          "UPDATE members SET last_seen=? WHERE session_id=? AND user_id=? AND last_seen<?",
-          now,
-          id,
-          u.id,
-          now - 10000,
-        ).run();
-        const oldHost = await one(
-          "SELECT last_seen FROM members WHERE session_id=? AND user_id=?",
-          id,
-          s.host_id,
-        );
-        if (!oldHost || oldHost.last_seen < now - 60000) {
-          const next = await one(
-            "SELECT user_id FROM members WHERE session_id=? AND last_seen>? ORDER BY joined_at LIMIT 1",
             id,
-            now - 30000,
-          );
-          if (next) {
-            await q(
-              "UPDATE sessions SET host_id=?,revision=revision+1 WHERE id=? AND host_id=? AND NOT EXISTS(SELECT 1 FROM members WHERE session_id=? AND user_id=? AND last_seen>?)",
-              next.user_id,
+            s.invite_hash,
+            id,
+          ).run();
+          if (!joined.meta.changes) {
+            const state = await one<{ admitted: number; n: number }>(
+              "SELECT COALESCE(MAX(user_id=?),0) admitted,COUNT(*) n FROM members WHERE session_id=?",
+              u.id,
               id,
-              s.host_id,
-              id,
-              s.host_id,
-              now - 60000,
-            ).run();
-            s = await member(id);
+            );
+            if (!state?.admitted) {
+              if (state?.n === 8) fail(409, "У кімнаті вже 8 учасників.");
+              fail(403, "Запрошення недійсне. Попроси нове посилання.");
+            }
           }
         }
-        return json(await sessionData(s));
+        return json(await sessionData(id));
       }
+      const u = auth();
+      if (request.method === "GET") {
+        if (action) fail(404, "Дію не знайдено.");
+        const data = await sessionData(id);
+        const me = data.members.find((m) => m.user_id === u.id)!;
+        if (me.last_seen < now - 10000) {
+          await q(
+            "UPDATE members SET last_seen=? WHERE session_id=? AND user_id=? AND last_seen<?",
+            now,
+            id,
+            u.id,
+            now - 10000,
+          ).run();
+          me.last_seen = now;
+        }
+        const oldHost = data.members.find((m) => m.user_id === data.host_id);
+        if (!oldHost || oldHost.last_seen < now - 60000) {
+          await q(
+            `UPDATE sessions SET host_id=(
+               SELECT user_id FROM members WHERE session_id=? AND last_seen>? ORDER BY joined_at LIMIT 1
+             ),revision=revision+1
+             WHERE id=? AND host_id=?
+               AND EXISTS(SELECT 1 FROM members WHERE session_id=? AND user_id=? AND last_seen>?)
+               AND NOT EXISTS(SELECT 1 FROM members WHERE session_id=? AND user_id=? AND last_seen>?)`,
+            id,
+            now - 30000,
+            id,
+            data.host_id,
+            id,
+            u.id,
+            now - 30000,
+            id,
+            data.host_id,
+            now - 60000,
+          ).run();
+          return json(await sessionData(id));
+        }
+        return json({ ...data, server_now: Date.now() });
+      }
+      const s = await member(id);
+      const scene = snapshot(s);
       if (action === "invite") {
         host(s);
         const invite = uid() + uid();
-        await q(
-          "UPDATE sessions SET invite_hash=? WHERE id=?",
+        const rotated = await q(
+          "UPDATE sessions SET invite_hash=? WHERE id=? AND host_id=?",
           await hash(invite),
           id,
+          u.id,
         ).run();
+        if (!rotated.meta.changes)
+          fail(409, "Стан кімнати змінився. Спробуй ще раз.");
         return json({ invite });
       }
       if (action === "ready") {
@@ -641,26 +789,37 @@ export async function handleApi(
             publish_ok: z.boolean().optional(),
           })
           .parse(await body());
-        if (b.ready !== undefined)
-          await q(
-            "UPDATE members SET ready=?,last_seen=? WHERE session_id=? AND user_id=?",
-            +b.ready,
+        const updates = [
+          q(
+            `UPDATE members SET ready=COALESCE(?,ready),
+               publish_ok=COALESCE(?,publish_ok),last_seen=?
+             WHERE session_id=? AND user_id=?`,
+            b.ready === undefined ? null : +b.ready,
+            b.publish_ok === undefined ? null : +b.publish_ok,
             now,
             id,
             u.id,
-          ).run();
-        if (b.publish_ok !== undefined)
-          await q(
-            "UPDATE members SET publish_ok=? WHERE session_id=? AND user_id=?",
-            +b.publish_ok,
-            id,
-            u.id,
-          ).run();
+          ),
+        ];
+        // A participant can withdraw consent after publication. Only hide
+        // renders containing their voice, including any copies shared by URL.
+        if (b.publish_ok === false)
+          updates.push(
+            q(
+              `UPDATE posts SET visibility='private'
+             WHERE session_id=? AND visibility IN ('public','unlisted')
+               AND EXISTS (SELECT 1 FROM media f,json_each(f.contributors) c
+                           WHERE f.id=posts.media_id AND c.value=?)`,
+              id,
+              u.id,
+            ),
+          );
+        await db.batch(updates);
         return json({ ok: true });
       }
       if (action === "chat") {
         const { text } = z.object({ text: shortText }).parse(await body());
-        const recent = await one(
+        const recent = await one<CountRow>(
           "SELECT COUNT(*) n FROM messages WHERE session_id=? AND user_id=? AND created_at>?",
           id,
           u.id,
@@ -704,7 +863,7 @@ export async function handleApi(
           .parse(await body());
         if (s.revision !== b.revision)
           fail(409, "Стан кімнати змінився. Спробуй ще раз.");
-        const people = await all(
+        const people = await all<typeof members.$inferSelect>(
           "SELECT * FROM members WHERE session_id=?",
           id,
         );
@@ -732,14 +891,23 @@ export async function handleApi(
             fail(400, "Некоректний розподіл ролей.");
         }
         if (b.kind === "start") {
-          if (scene.lines.some((l) => !assignments[l.id]))
+          if (
+            scene.lines.some(
+              (l) =>
+                !Object.hasOwn(assignments, l.id) ||
+                !people.some((p) => p.user_id === assignments[l.id]),
+            )
+          )
             fail(400, "Спочатку розподіли всі репліки.");
           if (people.some((p) => !p.ready))
             fail(400, "Дочекайся готовності всіх учасників.");
           phase = "studio";
           playAt = mode === "live" || mode === "blind" ? now + 5000 : null;
         }
-        if (b.kind === "lobby") phase = "lobby";
+        if (b.kind === "lobby") {
+          phase = "lobby";
+          playAt = null;
+        }
         if (b.kind === "mode") mode = b.mode || "studio";
         if (b.kind === "lock") locked = +!!b.locked;
         if (b.kind === "premiere") {
@@ -763,31 +931,45 @@ export async function handleApi(
             Object.entries(assignments).filter(([, v]) => v !== b.userId),
           );
         }
-        const result = await q(
-          "UPDATE sessions SET assignments=?,phase=?,mode=?,locked=?,play_at=?,revision=revision+1 WHERE id=? AND revision=?",
-          JSON.stringify(assignments),
-          phase,
-          mode,
-          locked,
-          playAt,
-          id,
-          b.revision,
-        ).run();
+        const replacement =
+          b.kind === "kick" ? await hash(uid() + uid()) : null;
+        const changes = [
+          q(
+            `UPDATE sessions SET assignments=?,phase=?,mode=?,locked=?,play_at=?,
+             invite_hash=COALESCE(?,invite_hash),revision=revision+1
+           WHERE id=? AND revision=? AND host_id=?
+             AND (? != 'start' OR NOT EXISTS (
+               SELECT 1 FROM members WHERE session_id=sessions.id AND ready=0
+             ))`,
+            JSON.stringify(assignments),
+            phase,
+            mode,
+            locked,
+            playAt,
+            replacement,
+            id,
+            b.revision,
+            u.id,
+            b.kind,
+          ),
+        ];
+        // The fresh hash is installed only by the successful revision check.
+        // Removing the member and invalidating their old link are atomic.
+        if (replacement)
+          changes.push(
+            q(
+              `DELETE FROM members WHERE session_id=? AND user_id=?
+             AND EXISTS (SELECT 1 FROM sessions WHERE id=? AND invite_hash=?)`,
+              id,
+              b.userId,
+              id,
+              replacement,
+            ),
+          );
+        const [result] = await db.batch(changes);
         if (!result.meta.changes)
           fail(409, "Стан кімнати змінився. Спробуй ще раз.");
-        if (b.kind === "kick") {
-          await q(
-            "DELETE FROM members WHERE session_id=? AND user_id=?",
-            id,
-            b.userId,
-          ).run();
-          await q(
-            "UPDATE sessions SET invite_hash=? WHERE id=?",
-            await hash(uid() + uid()),
-            id,
-          ).run();
-        }
-        return json(await sessionData(await member(id)));
+        return json(await sessionData(id));
       }
       if (action === "takes") {
         const f = await form();
@@ -801,17 +983,27 @@ export async function handleApi(
           .parse(f.get("duration"));
         const line = scene.lines.find((l) => l.id === lineId);
         if (!line) fail(400, "Репліку не знайдено.");
+        const alreadySaved = async () => {
+          const previous = await one<{
+            line_id: string;
+            user_id: string;
+            session_id: string;
+          }>("SELECT line_id,user_id,session_id FROM takes WHERE id=?", takeId);
+          if (!previous) return false;
+          if (
+            previous.session_id !== id ||
+            previous.user_id !== u.id ||
+            previous.line_id !== lineId
+          )
+            fail(409, "Дубль не належить цій репліці.");
+          return true;
+        };
+        // A lost response can be retried even after the host starts a premiere.
+        if (await alreadySaved()) return json({ ok: true, id: takeId });
+        if (s.phase !== "studio")
+          fail(409, "Стан кімнати змінився. Спробуй ще раз.");
         if (JSON.parse(s.assignments)[lineId] !== u.id)
           fail(403, "Ця репліка призначена іншому учаснику.");
-        if (
-          await one(
-            "SELECT 1 FROM takes WHERE id=? AND session_id=? AND user_id=?",
-            takeId,
-            id,
-            u.id,
-          )
-        )
-          return json({ ok: true, id: takeId });
         if (duration > line!.end - line!.start + 2)
           fail(400, "Дубль довший за репліку.");
         // The per-user storage quota bounds uploads without leaving a line
@@ -822,7 +1014,11 @@ export async function handleApi(
         try {
           const committed = await db!.batch([
             q(
-              "INSERT INTO takes(id,session_id,line_id,user_id,media_id,duration,created_at) SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM sessions s JOIN members m ON m.session_id=s.id WHERE s.id=? AND m.user_id=? AND json_extract(s.assignments,?)=?)",
+              `INSERT INTO takes(id,session_id,line_id,user_id,media_id,duration,created_at)
+               SELECT ?,?,?,?,?,?,? WHERE EXISTS(
+                 SELECT 1 FROM sessions s JOIN members m ON m.session_id=s.id
+                 WHERE s.id=? AND s.phase='studio' AND m.user_id=? AND json_extract(s.assignments,?)=?
+               ) ON CONFLICT(id) DO NOTHING`,
               takeId,
               id,
               lineId,
@@ -854,20 +1050,14 @@ export async function handleApi(
             );
         } catch (e) {
           await discardFile(mid);
-          if (
-            await one(
-              "SELECT 1 FROM takes WHERE id=? AND session_id=? AND user_id=?",
-              takeId,
-              id,
-              u.id,
-            )
-          )
-            return json({ ok: true, id: takeId });
+          if (await alreadySaved()) return json({ ok: true, id: takeId });
           throw e;
         }
         return json({ ok: true, id: takeId }, 201);
       }
       if (action === "line") {
+        if (s.phase !== "studio")
+          fail(409, "Стан кімнати змінився. Спробуй ще раз.");
         const b = z
           .object({
             lineId: z.string().max(80),
@@ -886,28 +1076,41 @@ export async function handleApi(
           ))
         )
           fail(400, "Дубль не належить цій репліці.");
-        await db!.batch([
+        // Guard both statements against a concurrent role change or export.
+        const [selection] = await db.batch([
           q(
-            "INSERT INTO line_states(session_id,line_id,take_id,status) VALUES(?,?,?,?) ON CONFLICT(session_id,line_id) DO UPDATE SET take_id=excluded.take_id,status=excluded.status",
-            id,
+            `INSERT INTO line_states(session_id,line_id,take_id,status)
+             SELECT id,?,?,? FROM sessions WHERE id=? AND revision=? AND phase='studio'
+             ON CONFLICT(session_id,line_id) DO UPDATE SET take_id=excluded.take_id,status=excluded.status`,
             b.lineId,
             b.takeId,
             b.status,
+            id,
+            s.revision,
           ),
           q(
-            "UPDATE sessions SET take_revision=take_revision+1,render_id=NULL WHERE id=?",
+            "UPDATE sessions SET take_revision=take_revision+1,render_id=NULL WHERE id=? AND revision=? AND phase='studio'",
             id,
+            s.revision,
           ),
         ]);
+        if (!selection.meta.changes)
+          fail(409, "Стан кімнати змінився. Спробуй ще раз.");
         return json({ ok: true });
       }
       if (action === "render") {
         host(s);
+        if (s.phase !== "studio")
+          fail(409, "Стан кімнати змінився. Спробуй ще раз.");
         const f = await form();
-        const revision = z.coerce.number().int().parse(f.get("revision"));
+        const revision = z
+          .string()
+          .regex(/^\d+$/)
+          .transform(Number)
+          .parse(f.get("revision"));
         if (revision !== s.take_revision)
           fail(409, "Дублі змінилися під час експорту. Створи відео ще раз.");
-        const count = await one(
+        const count = await one<CountRow>(
           "SELECT COUNT(*) n FROM line_states WHERE session_id=? AND status='approved'",
           id,
         );
@@ -916,7 +1119,7 @@ export async function handleApi(
         const file = f.get("file");
         if (!(file instanceof File)) fail(400, "Відеофайл відсутній.");
         const contributors = (
-          await all(
+          await all<{ user_id: string }>(
             "SELECT DISTINCT t.user_id FROM takes t JOIN line_states l ON l.take_id=t.id WHERE l.session_id=?",
             id,
           )
@@ -926,12 +1129,11 @@ export async function handleApi(
           "render",
           id,
           scene.duration,
-          undefined,
           contributors,
         );
         try {
           const result = await q(
-            "UPDATE sessions SET render_id=?,phase='premiere',play_at=NULL,revision=revision+1 WHERE id=? AND take_revision=? AND host_id=?",
+            "UPDATE sessions SET render_id=?,phase='premiere',play_at=NULL,revision=revision+1 WHERE id=? AND take_revision=? AND host_id=? AND phase='studio'",
             mid,
             id,
             revision,
@@ -954,43 +1156,64 @@ export async function handleApi(
           })
           .parse(await body());
         if (!s.render_id) fail(400, "Спочатку створи готове відео.");
-        if (b.visibility !== "private") {
-          const p = await one(
-            "SELECT COUNT(*) n FROM media f,json_each(f.contributors) c LEFT JOIN members m ON m.user_id=c.value AND m.session_id=? WHERE f.id=? AND COALESCE(m.publish_ok,0)=0",
-            id,
-            s.render_id,
-          );
-          if (p!.n)
-            fail(400, "Усі учасники мають дозволити публікацію у кімнаті.");
-        }
         const pid = uid();
-        await q(
-          "INSERT INTO posts(id,session_id,user_id,name,title,snapshot,media_id,visibility,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+        // Check the actual contributors of this immutable render in the same
+        // statement as publication. Missing members do not imply consent.
+        const published = await q(
+          `INSERT INTO posts(id,session_id,user_id,name,title,snapshot,media_id,visibility,created_at)
+           SELECT ?,s.id,s.host_id,?,?,s.snapshot,f.id,?,?
+           FROM sessions s JOIN media f ON f.id=s.render_id AND f.session_id=s.id
+           WHERE s.id=? AND s.host_id=? AND f.id=? AND s.phase='premiere'
+             AND (?='private' OR (json_array_length(f.contributors)>0 AND NOT EXISTS (
+               SELECT 1 FROM json_each(f.contributors) c
+               LEFT JOIN members m ON m.user_id=c.value AND m.session_id=s.id
+               WHERE COALESCE(m.publish_ok,0)=0
+             )))`,
           pid,
-          id,
-          u.id,
           u.name,
           b.title,
-          s.snapshot,
-          s.render_id,
           b.visibility,
           now,
+          id,
+          u.id,
+          s.render_id,
+          b.visibility,
         ).run();
+        if (!published.meta.changes) {
+          const current = await member(id);
+          if (
+            current.phase !== "premiere" ||
+            current.host_id !== u.id ||
+            current.render_id !== s.render_id
+          )
+            fail(409, "Стан кімнати змінився. Спробуй ще раз.");
+          fail(400, "Усі учасники мають дозволити публікацію у кімнаті.");
+        }
         return json({ id: pid });
       }
     }
     if (resource === "feed" && request.method === "GET") {
-      const rows = await all(
-        "SELECT p.*,(SELECT COUNT(*) FROM reactions r WHERE r.post_id=p.id) likes,EXISTS(SELECT 1 FROM reactions r WHERE r.post_id=p.id AND r.user_id=?) liked FROM posts p WHERE p.visibility='public' OR p.user_id=? ORDER BY p.created_at DESC LIMIT 100",
+      const mine = url.searchParams.get("mine") === "1";
+      if (mine) auth();
+      const rows = await all<PostRow>(
+        `SELECT p.*,(SELECT COUNT(*) FROM reactions r WHERE r.post_id=p.id) likes,
+           EXISTS(SELECT 1 FROM reactions r WHERE r.post_id=p.id AND r.user_id=?) liked
+         FROM posts p WHERE p.user_id=? OR (?=0 AND p.visibility='public')
+         ORDER BY p.created_at DESC LIMIT 100`,
         user?.id || "",
         user?.id || "",
+        +mine,
       );
-      return json(
-        rows.map((p) => ({ ...p, snapshot: JSON.parse(p.snapshot) })),
-      );
+      return json(rows.map((p) => ({ ...p, snapshot: snapshot(p) })));
     }
     if (resource === "posts" && id) {
-      const p = await one("SELECT * FROM posts WHERE id=?", id);
+      const p = await one<PostRow>(
+        `SELECT p.*,(SELECT COUNT(*) FROM reactions r WHERE r.post_id=p.id) likes,
+           EXISTS(SELECT 1 FROM reactions r WHERE r.post_id=p.id AND r.user_id=?) liked
+         FROM posts p WHERE p.id=?`,
+        user?.id || "",
+        id,
+      );
       if (
         !p ||
         !(
@@ -1003,18 +1226,14 @@ export async function handleApi(
       if (request.method === "GET")
         return json({
           ...p,
-          snapshot: JSON.parse(p!.snapshot),
+          snapshot: snapshot(p),
           comments: await all(
-            "SELECT id,name,text,created_at FROM comments WHERE post_id=? ORDER BY created_at LIMIT 100",
+            "SELECT * FROM (SELECT id,name,text,created_at FROM comments WHERE post_id=? ORDER BY created_at DESC LIMIT 100) ORDER BY created_at",
             id,
           ),
-          likes: (await one(
-            "SELECT COUNT(*) n FROM reactions WHERE post_id=?",
-            id,
-          ))!.n,
         });
       const u = auth();
-      if (action === "like") {
+      if (action === "like" && request.method === "POST") {
         const b = z.object({ liked: z.boolean() }).parse(await body());
         await (
           b.liked
@@ -1027,7 +1246,7 @@ export async function handleApi(
         ).run();
         return json({ ok: true });
       }
-      if (action === "comment") {
+      if (action === "comment" && request.method === "POST") {
         const b = z.object({ text: shortText }).parse(await body());
         await q(
           "INSERT INTO comments(id,post_id,user_id,name,text,created_at) VALUES(?,?,?,?,?,?)",
@@ -1040,7 +1259,7 @@ export async function handleApi(
         ).run();
         return json({ ok: true });
       }
-      if (request.method === "DELETE") {
+      if (!action && request.method === "DELETE") {
         if (p!.user_id !== u.id) fail(403, "Це озвучення іншого автора.");
         await q("UPDATE posts SET visibility='private' WHERE id=?", id).run();
         return json({ ok: true });
@@ -1074,17 +1293,18 @@ export async function handleApi(
       const { mediaId } = z
         .object({ mediaId: z.string().uuid() })
         .parse(await body());
-      const media = await one(
+      const media = await one<MediaRow>(
         "SELECT * FROM media WHERE id=? AND owner_id=? AND kind='clip'",
         mediaId,
         u.id,
       );
       if (!media) fail(403, "Кліп недоступний.");
-      const cached = await one(
+      const cached = await one<typeof processing.$inferSelect>(
         "SELECT * FROM processing WHERE media_id=?",
         mediaId,
       );
-      if (cached?.status === "done") return json(JSON.parse(cached.result));
+      if (cached?.status === "done" && cached.result)
+        return json(JSON.parse(cached.result));
       const claim = await q(
         "INSERT INTO processing(media_id,status,updated_at) VALUES(?,'running',?) ON CONFLICT(media_id) DO UPDATE SET status='running',updated_at=excluded.updated_at WHERE processing.status='failed' OR processing.updated_at<?",
         mediaId,
@@ -1122,21 +1342,34 @@ export async function handleApi(
             502,
             "Сервіс транскрипції не зміг обробити кліп. Перевір формат або спробуй пізніше.",
           );
-        const result = (await r.json()) as any;
+        const result = z
+          .object({
+            language: z.string().optional(),
+            segments: z
+              .array(
+                z.object({
+                  start: z.number().finite(),
+                  end: z.number().finite(),
+                  text: z.string().trim(),
+                }),
+              )
+              .default([]),
+          })
+          .safeParse(await r.json());
+        if (!result.success)
+          fail(
+            502,
+            "Сервіс транскрипції не зміг обробити кліп. Перевір формат або спробуй пізніше.",
+          );
         const output = {
-          language: result.language,
+          language: result.data.language,
           characters: [{ id: "speaker1", name: "Спікер 1", color: "#a78bfa" }],
-          lines: (result.segments || [])
-            .filter(
-              (s: any) =>
-                Number.isFinite(s.start) &&
-                Number.isFinite(s.end) &&
-                s.end > s.start,
-            )
-            .map((s: any, i: number) => ({
+          lines: result.data.segments
+            .filter((s) => s.end > s.start && s.start >= 0 && s.text)
+            .map((s, i) => ({
               id: `ai-${i}`,
               characterId: "speaker1",
-              text: String(s.text).trim(),
+              text: s.text,
               start: s.start,
               end: s.end,
             })),
@@ -1159,6 +1392,8 @@ export async function handleApi(
     }
     fail(404, "Дію не знайдено.");
   } catch (error) {
+    if (error instanceof URIError)
+      return json({ error: "Некоректний формат даних." }, 400);
     if (error instanceof HttpError)
       return json({ error: error.message }, error.status);
     if (error instanceof z.ZodError)

@@ -1,5 +1,6 @@
 import type { Scene } from "./types";
-const img = {
+// Original URLs and film offsets remain in older room snapshots and templates.
+const legacyImages = {
   bunny:
     "https://studio.blender.org/files/public/header/project/85/26/8526e0d9b7829daaf03a650174bebd15.png",
   sintel:
@@ -7,7 +8,7 @@ const img = {
   steel:
     "https://studio.blender.org/files/public/header/project/ff/67/ff6786ca1342e226ffb64ddbf6a31e52.png",
 };
-const video = {
+const legacyFilms = {
   bunny:
     "https://video.blender.org/object-storage/web_videos/bf1f3fb5-b119-4f9f-9930-8e20e892b898-480.mp4",
   sintel:
@@ -142,8 +143,8 @@ export const scenes: Scene[] = data.map(
     genre,
     difficulty,
     duration,
-    offset,
-    key,
+    ,
+    ,
     film,
     source,
     names,
@@ -154,9 +155,9 @@ export const scenes: Scene[] = data.map(
     genre,
     difficulty,
     duration,
-    offset,
-    image: img[key],
-    video: video[key],
+    offset: 0,
+    image: `/scenes/${id}.webp`,
+    video: `/scenes/${id}.mp4`,
     description: `Твоя версія сцени з ${film}. Авторський сценарій для творчої озвучки: змінюй слова та імпровізуй.`,
     language: "Українська",
     characters: names.map((name, i) => ({
@@ -178,11 +179,36 @@ export const scenes: Scene[] = data.map(
     ],
     author: "DubRoom · стартова добірка",
     source,
-    license: "CC BY 3.0 · Blender Foundation",
+    license: `© Blender Foundation · ${new URL(source).hostname} · CC BY 3.0`,
     version: 1,
     visibility: "public",
   }),
 );
+const previousMeeting = { ...scenes[2], video: "/scenes/steel-v1.mp4" };
+export const catalogAssets = [...scenes, previousMeeting];
+
+export function resolveCatalogAssets(scene: Scene): Scene {
+  const index = data.findIndex(
+    ([, , , , duration, offset, key]) =>
+      scene.video === legacyFilms[key] &&
+      scene.offset === offset &&
+      scene.duration <= duration,
+  );
+  // The original meeting included the opening titles. Only new sessions use
+  // the revised excerpt, so an existing performance never changes timing.
+  if (index < 0) return scene;
+  const clip = scenes[index].id === "steel" ? previousMeeting : scenes[index];
+  return {
+    ...scene,
+    video: clip.video,
+    offset: 0,
+    image:
+      scene.image === legacyImages[data[index][6]] ? clip.image : scene.image,
+    source: clip.source,
+    license: clip.license,
+  };
+}
+
 export function time(n: number) {
   return `${Math.floor(n / 60)
     .toString()

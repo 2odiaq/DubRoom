@@ -144,8 +144,15 @@ export function balance(
 }
 export function parseSrt(input: string, characterId: string): Line[] {
   const stamp = (s: string) => {
-    const p = s.trim().replace(",", ".").split(":").map(Number);
-    return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1];
+    // Both SRT (comma) and WebVTT (dot, optional hours) use clock time.
+    const m = /^(?:(\d{1,3}):)?([0-5]?\d):([0-5]\d)(?:[,.](\d{1,3}))?$/.exec(s);
+    if (!m) return NaN;
+    return (
+      Number(m[1] ?? 0) * 3600 +
+      Number(m[2]) * 60 +
+      Number(m[3]) +
+      Number((m[4] ?? "").padEnd(3, "0")) / 1000
+    );
   };
   return input
     .replace(/\r/g, "")
@@ -155,6 +162,7 @@ export function parseSrt(input: string, characterId: string): Line[] {
       const rows = block.split("\n");
       const n = rows.findIndex((r) => r.includes("-->"));
       if (n < 0) return [];
+      if (rows[n].split("-->").length !== 2) return [];
       const [a, b] = rows[n].split("-->").map((x) => x.trim().split(/\s/)[0]);
       const start = stamp(a),
         end = stamp(b);

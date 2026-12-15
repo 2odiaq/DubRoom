@@ -70,7 +70,11 @@ async function request(path, user, body, expected = 200, extra = {}) {
   let data;
   if (r.headers.get("content-type")?.includes("json")) data = await r.json();
   else data = await r.arrayBuffer();
-  assert.equal(r.status, expected, `${path}: ${JSON.stringify(data)}`);
+  const statuses = Array.isArray(expected) ? expected : [expected];
+  assert.ok(
+    statuses.includes(r.status),
+    `${path} returned ${r.status}: ${JSON.stringify(data)}`,
+  );
   assertions++;
   return data;
 }
@@ -124,15 +128,48 @@ try {
   const boot = await request("bootstrap");
   check(boot.user === null && boot.scenes.length === 6, "Anonymous catalog");
   const scene = boot.scenes[0];
+  check(
+    boot.scenes.every((item) => sceneSchema.safeParse(item).success),
+    "Valid catalog timing",
+  );
+  check(workload(scene.lines).seconds > 0, "Catalog has spoken lines");
+  check(
+    boot.scenes.every((item) => item.language === "English"),
+    "Starter scripts default to English",
+  );
+  const ukCatalog = await request("bootstrap", null, undefined, 200, {
+    headers: { Cookie: "dubroom-language=uk" },
+  });
+  const ukStarter = ukCatalog.scenes[0];
+  check(
+    ukStarter.id === scene.id &&
+      ukStarter.lines[0].text !== scene.lines[0].text,
+    "Language selection keeps the same scene and supplies its Ukrainian script",
+  );
+  const ukRoom = await request(
+    "sessions",
+    "language-test",
+    { templateId: scene.id, locale: "uk" },
+    201,
+  );
+  const reopened = await request(`sessions/${ukRoom.id}`, "language-test");
+  check(
+    reopened.snapshot.lines[0].text === ukStarter.lines[0].text,
+    "Existing rooms keep the chosen script",
+  );
   await request("sessions", null, { templateId: scene.id }, 401);
-  await request("profile", "host", { name: "Host" }, 200, {
+  await request("profile", "host", { name: "Host" }, 403, {
     headers: { Origin: "https://evil.example" },
-  })
-    .then(() => assert.fail("Cross-origin accepted"))
-    .catch((e) => {
-      if (e.code === "ERR_ASSERTION" && e.actual === 403) assertions++;
-      else throw e;
-    });
+  });
+  await request("upload", "host", { notMultipart: true }, 400);
+  const invalid = new FormData();
+  invalid.set("kind", "clip");
+  invalid.set(
+    "file",
+    new File(["not a video"], "broken.mp4", { type: "video/mp4" }),
+  );
+  await request("upload", "host", invalid, 400);
+  await request("feed?mine=1", null, undefined, 401);
   const created = await request(
     "sessions",
     "host",
@@ -164,6 +201,10 @@ try {
     new Set(Object.values(session.assignments)).size === 2,
     "Both players get roles",
   );
+  const hostLineId = scene.lines.find(
+    (l) => session.assignments[l.id] === "host",
+  ).id;
+  await request(`sessions/${sid}/takes`, "host", takeForm(hostLineId), 409);
   await request(
     `sessions/${sid}/control`,
     "host",
@@ -204,9 +245,24 @@ try {
     "guest",
     undefined,
     206,
-    { headers: { Range: "bytes=0-43" } },
+    {
+      headers: { Range: "bytes=0-43" },
+    },
   );
   check(range.byteLength === 44, "Authorized ranged media response");
+  const suffix = await request(
+    `media/${firstTake.media_id}`,
+    "guest",
+    undefined,
+    206,
+    {
+      headers: { Range: "bytes=-12" },
+    },
+  );
+  check(suffix.byteLength === 12, "Suffix media range");
+  await request(`media/${firstTake.media_id}`, "guest", undefined, 416, {
+    headers: { Range: "bytes=9999999-" },
+  });
   await request(
     `sessions/${sid}/line`,
     "guest",
@@ -254,11 +310,32 @@ try {
     return f;
   };
   await request(`sessions/${sid}/render`, "guest", renderForm(), 403);
+  const staleExport = renderForm();
+  staleExport.set("revision", String(session.take_revision - 1));
+  await request(`sessions/${sid}/render`, "host", staleExport, 409);
   await request(`sessions/${sid}/render`, "host", renderForm());
   session = await request(`sessions/${sid}`, "host");
   check(
     session.phase === "premiere" && session.render_id,
     "Rendered session reaches premiere",
+  );
+  const rendered = session.render_id;
+  await request(`sessions/${sid}/takes`, "host", takeForm(myLine.id, firstId));
+  await request(`sessions/${sid}/takes`, "host", takeForm(myLine.id), 409);
+  await request(
+    `sessions/${sid}/line`,
+    "host",
+    {
+      lineId: myLine.id,
+      takeId: firstId,
+      status: "retake",
+    },
+    409,
+  );
+  await request(`sessions/${sid}/render`, "host", renderForm(), 409);
+  check(
+    (await request(`sessions/${sid}`, "host")).render_id === rendered,
+    "A delayed recording cannot erase the premiere",
   );
   await request(
     `sessions/${sid}/publish`,
@@ -266,6 +343,87 @@ try {
     { title: "Test dub", visibility: "public" },
     400,
   );
+  const publish = (visibility) =>
+    request(`sessions/${sid}/publish`, "host", {
+      title: "A finished dub",
+      visibility,
+    });
+  const privateDub = await publish("private");
+  await request(`posts/${privateDub.id}`, "guest", undefined, 404);
+  await request(`media/${rendered}`, null, undefined, 403);
+  await request(`sessions/${sid}/ready`, "guest", { publish_ok: true });
+  const unlisted = await publish("unlisted");
+  await request(`posts/${unlisted.id}`);
+  check(
+    (await request("feed")).length === 0,
+    "Link-only dubs stay out of public feed",
+  );
+  const publicDub = await publish("public");
+  const publicPath = `posts/${publicDub.id}`;
+  const feed = await request("feed", "outsider");
+  check(
+    feed.length === 1 && feed[0].id === publicDub.id,
+    "Only public dubs appear to others",
+  );
+  check(
+    (await request("feed?mine=1", "outsider")).length === 0,
+    "Personal feed excludes public dubs by others",
+  );
+  check(
+    (await request("feed?mine=1", "host")).length === 3,
+    "All visibilities included in personal feed",
+  );
+  await request(`media/${rendered}`);
+  await request(`media/${firstTake.media_id}`, null, undefined, 403);
+  await request(`${publicPath}/like`, "outsider", { liked: true });
+  await request(`${publicPath}/like`, "outsider", { liked: true });
+  await request(`${publicPath}/comment`, "outsider", {
+    text: "Good performance",
+  });
+  const commentView = await request(publicPath, "outsider");
+  check(
+    commentView.liked &&
+      commentView.likes === 1 &&
+      commentView.comments.length === 1,
+    "Direct post reflects one like and a comment",
+  );
+  await request(publicPath, "outsider", undefined, 403, { method: "DELETE" });
+  const remix = await request(
+    "sessions",
+    "outsider",
+    {
+      postId: publicDub.id,
+      templateId: scene.id,
+      solo: true,
+    },
+    201,
+  );
+  check(
+    remix.session.takes.length === 0 &&
+      remix.session.snapshot.title === scene.title,
+    "Remix uses the scene, without original voice recordings",
+  );
+  await request(`sessions/${sid}/join`, "observer", { invite: created.invite });
+  await request(`sessions/${sid}/ready`, "observer", { publish_ok: false });
+  await request(publicPath);
+  await request(`sessions/${sid}/ready`, "guest", { publish_ok: false });
+  await request(publicPath, "outsider", undefined, 404);
+  await request(`posts/${unlisted.id}`, null, undefined, 404);
+  await request(`media/${rendered}`, "outsider", undefined, 403);
+  check(
+    (await request("feed?mine=1", "host")).every(
+      (p) => p.visibility === "private",
+    ),
+    "Withdrawing a contributing voice hides public and link-only copies",
+  );
+  await request(`sessions/${sid}/ready`, "guest", { publish_ok: true });
+  await request(publicPath, null, undefined, 404);
+  const secondPost = await publish("public");
+  await request(`posts/${secondPost.id}`, "host", undefined, 200, {
+    method: "DELETE",
+  });
+  await request(`posts/${secondPost.id}`, null, undefined, 404);
+  await request(`media/${rendered}`, null, undefined, 403);
   session = await request(`sessions/${sid}/control`, "host", {
     kind: "kick",
     userId: "guest",
@@ -278,6 +436,12 @@ try {
     400,
   );
   check(true, "Kicking a contributor cannot bypass publication consent");
+  await request(
+    `sessions/${sid}/join`,
+    "guest",
+    { invite: created.invite },
+    403,
+  );
   await request(`sessions/${sid}/chat`, "guest", { text: "not allowed" }, 403);
   await request(`sessions/${sid}/chat`, "host", {
     text: "Synthetic local test message",
@@ -298,6 +462,141 @@ try {
     visibility: "private",
   };
   const savedTemplate = await request("templates", "host", template, 201);
+  const privateTemplatePath = `templates/${savedTemplate.scene.id}`;
+  await request(privateTemplatePath, "outsider", undefined, 404);
+  await request(privateTemplatePath, "host");
+  const linkOnly = (
+    await request(
+      "templates",
+      "host",
+      {
+        ...template,
+        visibility: "unlisted",
+        source: "https://example.test/",
+        license: "Wrong",
+      },
+      201,
+    )
+  ).scene;
+  const linkPath = `templates/${linkOnly.id}`;
+  const byLink = await request(linkPath);
+  check(
+    byLink.id === linkOnly.id &&
+      byLink.source === scene.source &&
+      byLink.license === scene.license,
+    "Unlisted link is accessible and preserves mandatory attribution",
+  );
+  check(
+    !(await request("bootstrap")).scenes.some((s) => s.id === linkOnly.id),
+    "Unlisted templates do not appear in the public catalog",
+  );
+  await request("saved", "observer", { id: linkOnly.id, saved: true });
+  const savedBoot = await request("bootstrap", "observer");
+  check(
+    savedBoot.saved.includes(linkOnly.id) &&
+      savedBoot.scenes.some((s) => s.id === linkOnly.id),
+    "A saved unlisted scene is restored with its bookmark",
+  );
+  const linkedRoom = await request(
+    "sessions",
+    "observer",
+    { templateId: linkOnly.id, solo: true },
+    201,
+  );
+  await request(linkPath, "host", undefined, 200, { method: "DELETE" });
+  await request(linkPath, "observer", undefined, 404);
+  await request("templates", "host", linkOnly, 409);
+  const hidden = await request(linkPath, "host");
+  check(
+    hidden.visibility === "private" && hidden.version === linkOnly.version + 1,
+    "An old edit cannot restore a revoked sharing link",
+  );
+  const changes = await Promise.all(
+    ["First draft", "Second draft"].map((title) =>
+      request("templates", "host", { ...hidden, title }, [201, 409]),
+    ),
+  );
+  const committed = changes.filter((r) => r.scene);
+  check(
+    committed.length === 1 &&
+      (await request(linkPath, "host")).title === committed[0].scene.title,
+    "Only one of two concurrent changes becomes the next version",
+  );
+  check(
+    !(await request("bootstrap", "observer")).saved.includes(linkOnly.id),
+    "A private template cannot be retrieved by a previous bookmark",
+  );
+  await request("saved", "observer", { id: linkOnly.id, saved: true }, 404);
+  await request("saved", "observer", { id: linkOnly.id, saved: false });
+  check(
+    (await request(`sessions/${linkedRoom.id}`, "observer")).snapshot.id ===
+      linkOnly.id,
+    "An existing room keeps its snapshot independently of template visibility",
+  );
+  const legacyVideo =
+    "https://video.blender.org/object-storage/web_videos/0eb052d0-fd51-43e6-aa33-ecdbf77a5d40-480.mp4";
+  const sintel = boot.scenes.find((s) => s.id === "sintel");
+  const original = {
+    ...sintel,
+    video: legacyVideo,
+    offset: 170,
+    title: "Existing performance",
+  };
+  await db
+    .prepare("UPDATE sessions SET snapshot=? WHERE id=?")
+    .bind(JSON.stringify(original), linkedRoom.id)
+    .run();
+  const restored = (await request(`sessions/${linkedRoom.id}`, "observer"))
+    .snapshot;
+  check(
+    restored.video === sintel.video &&
+      restored.offset === 0 &&
+      restored.title === original.title,
+    "An old room uses its matching local clip and keeps its script",
+  );
+  await db
+    .prepare("UPDATE sessions SET snapshot=? WHERE id=?")
+    .bind(JSON.stringify({ ...original, offset: 171 }), linkedRoom.id)
+    .run();
+  check(
+    (await request(`sessions/${linkedRoom.id}`, "observer")).snapshot.video ===
+      legacyVideo,
+    "A different source time is never replaced with the wrong footage",
+  );
+  const upload = () => {
+    const f = renderForm();
+    f.set("kind", "clip");
+    f.set("duration", String(template.duration));
+    return f;
+  };
+  const clip = await request("upload", "host", upload(), 201);
+  const custom = {
+    ...template,
+    video: clip.url,
+    image: "",
+    source: "https://example.test/",
+  };
+  await request("templates", "guest", custom, 403);
+  const uploadedScene = (await request("templates", "host", custom, 201)).scene;
+  check(
+    uploadedScene.source === "",
+    "Uploaded clips cannot set external source links",
+  );
+  await request(`media/${clip.id}`, "outsider", undefined, 403);
+  await db
+    .prepare(
+      "INSERT INTO media(id,owner_id,kind,mime,bytes,created_at) VALUES(?,?,'clip','video/mp4',?,?)",
+    )
+    .bind(crypto.randomUUID(), "limited", 500 * 1024 * 1024 - 12, Date.now())
+    .run();
+  const quota = await Promise.all([
+    request("upload", "limited", upload(), [201, 413]),
+    request("upload", "limited", upload(), [201, 413]),
+  ]);
+  check(
+    quota.filter((item) => item.url).length === 1,
+    "Concurrent uploads cannot claim the same available storage",
+  );
   const oldSession = await request(
     "sessions",
     "host",
@@ -363,16 +662,103 @@ try {
     (await request(`sessions/${migratedRoom.id}`, "guest")).host_id === "guest",
     "Host migration",
   );
-  const practice = await request("sessions", "host", { templateId: "bunny-solo", solo: true }, 201);
+  const fullRoom = await request(
+    "sessions",
+    "host",
+    { templateId: scene.id },
+    201,
+  );
+  const joinPath = `sessions/${fullRoom.id}/join`;
+  const controlPath = `sessions/${fullRoom.id}/control`;
+  const invite = { invite: fullRoom.invite };
+  const locked = await request(controlPath, "host", {
+    kind: "lock",
+    locked: true,
+    revision: 0,
+  });
+  await request(joinPath, "newcomer", invite, 403);
+  await request(controlPath, "host", {
+    kind: "lock",
+    locked: false,
+    revision: locked.revision,
+  });
+  await Promise.all([
+    request(joinPath, "newcomer", invite),
+    request(joinPath, "newcomer", invite),
+  ]);
+  const joins = await Promise.all(
+    Array.from({ length: 10 }, (_, i) =>
+      request(joinPath, `guest-${i}`, invite, [200, 409]),
+    ),
+  );
+  const attendees = (await request(`sessions/${fullRoom.id}`, "host")).members;
+  check(
+    attendees.length === 8 &&
+      joins.filter((result) => result.members).length === 6,
+    "Only eight distinct participants are admitted across racing join requests",
+  );
+  const practice = await request(
+    "sessions",
+    "host",
+    { templateId: "bunny-solo", solo: true },
+    201,
+  );
   for (let attempt = 0; attempt < 21; attempt++) {
-    await request(`sessions/${practice.id}/takes`, "host", takeForm(practice.session.snapshot.lines[0].id), 201);
+    await request(
+      `sessions/${practice.id}/takes`,
+      "host",
+      takeForm(practice.session.snapshot.lines[0].id),
+      201,
+    );
   }
-  check((await request(`sessions/${practice.id}`, "host")).takes.length === 21, "More than twenty attempts remain possible within the storage quota");
+  check(
+    (await request(`sessions/${practice.id}`, "host")).takes.length === 21,
+    "More than twenty attempts remain possible within the storage quota",
+  );
+  const retryId = crypto.randomUUID();
+  const practiceTakes = `sessions/${practice.id}/takes`;
+  const practiceLines = practice.session.snapshot.lines;
+  await Promise.all(
+    [0, 1].map(() =>
+      request(
+        practiceTakes,
+        "host",
+        takeForm(practiceLines[0].id, retryId),
+        [200, 201],
+      ),
+    ),
+  );
+  await request(
+    practiceTakes,
+    "host",
+    takeForm(practiceLines[1].id, retryId),
+    409,
+  );
+  const practiceState = await request(`sessions/${practice.id}`, "host");
+  const stored = await db
+    .prepare("SELECT COUNT(*) n FROM media WHERE session_id=?")
+    .bind(practice.id)
+    .first();
+  check(
+    practiceState.takes.length === 22 &&
+      practiceState.take_revision === 22 &&
+      stored.n === 22,
+    "Concurrent retries add a single take and leave no duplicate media",
+  );
   const parsed = parseSrt(
     "1\n00:00:01,500 --> 00:00:03,200\nПривіт, світе!\n\n2\n00:00:04,000 --> 00:00:05,000\nДруга репліка",
     "c0",
   );
   check(parsed.length === 2 && parsed[0].start === 1.5, "SRT parsing");
+  check(
+    parseSrt("WEBVTT\n\n00:03.250 --> 00:04.500 align:center\n<b>Hi!</b>", "c0")[0]?.start === 3.25,
+    "WebVTT cue settings and short clock format",
+  );
+  check(
+    ["00:61,000", "-1:20", "00::02", "1:02:03:04"].every(
+      (value) => parseSrt(`${value} --> 00:01:59,999\nInvalid`, "c0").length === 0),
+    "Invalid subtitle clocks are not silently reinterpreted",
+  );
   check(parseSrt(toSrt(parsed), "c0")[0].end === 3.2, "SRT round trip");
   for (let trial = 0; trial < 15; trial++) {
     const assignment = fairAssign(scene, ["one", "two"], false);
@@ -394,7 +780,7 @@ try {
     );
   }
   console.log(
-    `PASS: ${assertions} assertions — authentication, room access, fair roles, ready state, stale revisions, recording permissions, idempotency, media ranges, consent, chat, persistence, template versions, host migration, SRT.`,
+    `PASS: ${assertions} assertions — room access, concurrent joins, fair roles, stale revisions, take retries, quotas, media ranges, premiere, consent withdrawal, feed, remix, chat, template links and versions, host migration, SRT.`,
   );
 } finally {
   await mf.dispose();

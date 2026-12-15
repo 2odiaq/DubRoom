@@ -1,0 +1,332 @@
+.room-page .mic-check.compact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 14px 18px;
+}
+.room-page .compact .mic-title,
+.room-page .compact .muted,
+.room-page .compact .mic-meter,
+.room-page .compact .mic-label {
+  margin: 0;
+  grid-column: 1;
+}
+.room-page .compact .mic-title {
+  grid-row: 1;
+}
+.room-page .compact .mic-title h3 {
+  font-size: 14px;
+}
+.room-page .compact .mic-title .success {
+  color: #b8ed95;
+}
+.room-page .compact .mic-meter {
+  height: 12px;
+  grid-row: 2;
+  gap: 2px;
+}
+.room-page .compact .mic-meter span {
+  transition: background-color 100ms;
+}
+.room-page .compact .mic-label {
+  grid-row: 3;
+}
+.room-page .compact .mic-expand,
+.room-page .compact .mic-connect {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+}
+.room-page .compact :is(.button-row, .inline-error, audio, [data-slot="select-trigger"]) {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 2px 0 0;
+}
+.room-page .compact:has(.mic-expand) .muted {
+  grid-column: 1 / -1;
+}
+.room-page .compact [data-slot="select-value"] {
+  max-width: 95%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.room-page .compact .muted {
+  font-size: 12px;
+}
+@media (max-width: 680px) {
+  .room-page .mic-check.compact {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .room-page .compact .mic-expand,
+  .room-page .compact .mic-connect {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
+
+.room-page .invite-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 8px;
+}
+.room-page .invite-strip p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.room-page .invite-strip input {
+  min-width: 0;
+}
+.room-page .ready-bar .hint {
+  margin: 6px 0 0;
+}
+.room-page .studio-completion {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.room-page .studio-completion [data-slot="progress"] {
+  width: min(120px, 20%);
+  height: 5px;
+}
+.room-page .studio-viewer,
+.room-page .export-panel {
+  scroll-margin-top: 16px;
+  scroll-margin-bottom: 12px;
+}
+.room-page .studio-viewer .video-stage {
+  max-height: max(240px, 52svh);
+  width: 100%;
+}
+.room-page .studio-viewer .video-hit {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border: none;
+  background: none;
+}
+.room-page .studio-viewer .video-hit span {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: #100e1abb;
+  border: 1px solid #ffffff44;
+  color: #fff;
+}
+.room-page .studio-viewer .video-hit:disabled {
+  visibility: hidden;
+}
+.room-page .studio-viewer .video-hit:hover span {
+  background: #714a97;
+}
+.room-page .studio-viewer .video-error {
+  z-index: 1;
+}
+.room-page .studio-caption {
+  overflow: auto;
+  max-height: 83%;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  scrollbar-width: thin;
+}
+.room-page .studio-caption p {
+  line-height: 1.3;
+  text-wrap: pretty;
+}
+.room-page .studio-viewer .countdown {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  font-variant-numeric: tabular-nums;
+  width: 1.65em;
+  height: 1.65em;
+  border-radius: 50%;
+  font-size: clamp(24px, 3vw, 42px);
+  font-weight: 650;
+  background: #26153eed;
+  color: #ecd8ff;
+  border: 2px solid #cbadf8;
+}
+.room-page .recording-badge {
+  font-variant-numeric: tabular-nums;
+}
+.room-page .record-panel .record-heading {
+  margin-bottom: 10px;
+}
+.room-page .character-name,
+.room-page .room-heading h1,
+.room-page .line-list-item b {
+  overflow-wrap: anywhere;
+}
+.room-page .record-panel .record-actions {
+  padding: 2px 0;
+  gap: 10px;
+}
+.room-page .cue-actions,
+.room-page .backup-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 8px;
+}
+.room-page .cue-actions .record-button {
+  min-width: 190px;
+}
+.room-page .script-actor {
+  color: #c4b8d2;
+  font-weight: 400;
+}
+.room-page .line-list-item:hover:not(.active, :disabled) {
+  background: #2b2235;
+}
+.room-page .record-panel .takes-list:empty {
+  margin-top: 0;
+}
+.room-page .record-panel .busy {
+  min-height: 60px;
+}
+.room-page .mix-preview {
+  width: 100%;
+}
+.room-page .mix-preview audio {
+  width: 100%;
+  height: 40px;
+}
+.room-page .consent-note {
+  margin-top: 8px;
+  color: #b4a2c2;
+  font-size: 11px;
+  line-height: 1.5;
+}
+@media (min-width: 1000px) and (max-width: 1200px) {
+  .room-page .room-layout {
+    grid-template-columns: minmax(0, 1fr) 270px;
+  }
+  .room-page .room-side {
+    display: flex;
+    flex-direction: column;
+  }
+}
+@media (max-width: 680px) {
+  .room-page .invite-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .room-page .studio-completion {
+    order: 3;
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+  .room-page .studio-completion [data-slot="progress"] {
+    flex: 1;
+  }
+  .room-page .record-panel .record-actions {
+    gap: 4px;
+  }
+  .room-page .cue-actions {
+    flex-direction: column-reverse;
+    flex: 1;
+  }
+  .room-page .cue-actions .record-button,
+  .room-page .cue-actions [data-slot="button"] {
+    min-width: 0;
+    width: 100%;
+    white-space: normal;
+    height: auto;
+    min-height: 38px;
+  }
+  .room-page .studio-viewer .video-stage {
+    max-height: none;
+  }
+  .room-page .studio-viewer .video-hit span {
+    width: 36px;
+    height: 36px;
+    transform: translateY(-45%);
+  }
+  .room-page .role-actions > button,
+  .room-page .mode-card,
+  .room-page .ready-bar > button,
+  .room-page .export-panel .button-row > button {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    height: auto;
+  }
+  .room-page .role-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .room-page .role-row > [data-slot="select-trigger"] {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .room-page .role-row [data-slot="select-value"] {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .room-page .panel-title {
+    flex-wrap: wrap;
+  }
+  .room-page .record-heading > div {
+    min-width: 0;
+  }
+  .room-page .studio-caption {
+    max-height: 75%;
+    padding: 12px 10px 10px;
+    background: linear-gradient(transparent, #080512ef 18%);
+  }
+  .room-page .studio-caption p {
+    font-size: clamp(14px, 4vw, 18px);
+    margin-top: 3px;
+  }
+  .room-page .studio-viewer .countdown {
+    top: 8px;
+    right: 8px;
+  }
+  .room-page .record-panel .button-row > button,
+  .room-page .premiere-actions > button,
+  .room-page .pending-warning button {
+    max-width: 100%;
+    min-height: 36px;
+    height: auto;
+    white-space: normal;
+  }
+  .room-page .pending-warning .backup-actions {
+    gap: 2px;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+    width: 100%;
+  }
+  .room-page .pending-warning .backup-actions > :first-child {
+    flex: 1;
+    min-width: 0;
+  }
+}
+@media (max-width: 385px) {
+  .room-page .mode-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .room-page .cue-actions [data-slot="button"] {
+    font-size: 12px;
+    padding-inline: 8px;
+  }
+  .room-page .record-actions {
+    margin-inline: -8px;
+  }
+  .room-page .studio-viewer .video-hit span {
+    transform: translateY(-70%);
+  }
+}

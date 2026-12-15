@@ -11,7 +11,9 @@ import {
   pendingSave,
   pendingList,
   pendingDelete,
+  seek,
 } from "../lib/audio";
+import { catalogClipUrl } from "../lib/clip";
 import { api } from "../lib/api-client";
 import { scenes } from "../lib/scenes";
 import type { Session } from "../lib/types";
@@ -24,6 +26,8 @@ export default function MediaHarness() {
   const [result, setResult] = useState("");
   async function run() {
     setRunning(true);
+    if (result) URL.revokeObjectURL(result);
+    setResult("");
     const ctx = new AudioContext();
     const abort = new AbortController();
     const urls: string[] = [];
@@ -141,12 +145,18 @@ export default function MediaHarness() {
           `Video has missing or truncated audio: ${exportedAudio.duration}s; peak ${exportedAudio.getChannelData(0).reduce((p, v) => Math.max(p, Math.abs(v)), 0)}`,
         );
       setStatus("Verifying export from the catalog video…");
+      const clip = document.createElement("video");
+      clip.muted = true;
+      clip.preload = "auto";
+      clip.src = await catalogClipUrl(scenes[0].video, abort.signal);
+      urls.push(clip.src);
+      await seek(clip, 25.5, abort.signal);
+      if (Math.abs(clip.currentTime - 25.5) > 0.1) throw new Error("Catalog seeking reset to zero");
       session.snapshot = { ...session.snapshot, video: scenes[0].video, offset: scenes[0].offset };
       const catalogExport = await renderVideo(session, mix, () => {}, abort.signal);
       const catalogAudio = await ctx.decodeAudioData(await catalogExport.arrayBuffer());
       if (catalogAudio.duration < 2.3) throw new Error("Catalog export audio is truncated");
       const url = URL.createObjectURL(catalogExport);
-      urls.push(url);
       setResult(url);
       setStatus(
         `PASS: recording ${decoded.duration.toFixed(2)}s; IndexedDB backup; authenticated upload; normalized mix peak ${peak.toFixed(3)}; WAV ${wave.size} bytes; synthetic video ${exported.size} bytes / ${exportedAudio.duration.toFixed(2)}s audio; catalog video ${catalogExport.size} bytes / ${catalogAudio.duration.toFixed(2)}s audio.`,
@@ -155,6 +165,7 @@ export default function MediaHarness() {
       setStatus(`FAIL: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       cancelAnimationFrame(raf);
+      urls.forEach((url) => URL.revokeObjectURL(url));
       syntheticStream?.getTracks().forEach((t) => t.stop());
       await ctx.close();
       setRunning(false);

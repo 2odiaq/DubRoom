@@ -1,0 +1,195 @@
+.upload-dialog[data-slot="dialog-content"] {
+  max-height: 92dvh;
+  overflow: auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+.upload-zone > *:not(input) {
+  pointer-events: none;
+}
+.upload-zone[data-dragging="true"],
+.upload-zone:focus-within,
+.upload-zone:hover {
+  border-color: var(--primary);
+  background-color: #302241;
+}
+.upload-zone:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+.upload-zone .clip-poster {
+  width: 100%;
+  height: clamp(80px, 20vh, 185px);
+  background: center center / contain no-repeat;
+}
+.editor-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  background: var(--background);
+  margin: -14px 0 16px;
+  padding: 10px 0;
+}
+.editor-toolbar .view-heading {
+  margin: 0;
+  gap: 8px;
+}
+.editor-toolbar .inline-error {
+  margin: 8px 0;
+}
+.editor-toolbar .eyebrow {
+  flex: 1;
+  padding-left: 10px;
+}
+.history-tools {
+  display: flex;
+}
+.editor-page .editor-preview {
+  top: 70px;
+  min-width: 0;
+}
+.editor-page .two-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.editor-page .field,
+.editor-page [data-slot="select-value"],
+.editor-monitor {
+  min-width: 0;
+}
+.editor-monitor {
+  width: 100%;
+}
+.editor-page [data-slot="select-value"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.cue-caption {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 32px 18px 14px;
+  background: linear-gradient(transparent, #090710db);
+  text-align: center;
+  text-shadow: 0 1px 5px #090710;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.cue-caption b {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cue-caption p {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.cue-ruler {
+  position: relative;
+  margin: 12px 0 0;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--muted);
+}
+.cue-ruler button {
+  position: absolute;
+  height: 100%;
+  border: 1px solid var(--background);
+  border-radius: 5px;
+  opacity: 0.65;
+}
+.cue-ruler button:is(:hover, :focus-visible, [aria-current="true"]) {
+  opacity: 1;
+  z-index: 1;
+}
+.cue-ruler span {
+  position: absolute;
+  inset-block: -3px;
+  width: 2px;
+  z-index: 2;
+  background: var(--foreground);
+  box-shadow: 0 0 4px #111;
+  pointer-events: none;
+}
+.editor-page .play-cue {
+  color: var(--primary);
+  flex: 0 0 30px;
+  height: 34px;
+}
+.editor-line[data-playing="true"] .play-cue {
+  background: var(--accent);
+}
+.editor-page .line-top input {
+  width: 72px !important;
+  height: 36px;
+  padding-inline: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.cue-warning {
+  color: #ff9aab;
+  display: block;
+  margin-top: 6px;
+}
+.editor-page .panel-title,
+.editor-page .line-tools {
+  flex-wrap: wrap;
+}
+.editor-page :is(input, textarea, summary) {
+  scroll-margin-top: 90px;
+}
+@media (min-width: 1201px) {
+  .editor-page .editor-preview {
+    max-height: calc(100dvh - 84px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .editor-page .editor-preview > * {
+    flex-shrink: 0;
+  }
+}
+@media (min-width: 768px) and (max-width: 1200px) {
+  .editor-page .editor-preview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .editor-page .editor-monitor {
+    position: sticky;
+    top: 70px;
+  }
+}
+@media (max-width: 520px) {
+  .editor-toolbar .view-heading {
+    gap: 2px;
+  }
+  .editor-toolbar button[data-slot="button"] {
+    font-size: 12px;
+    padding-inline: 8px;
+  }
+  .editor-toolbar .history-tools button {
+    width: 28px;
+  }
+  .editor-page .line-top {
+    display: grid;
+    grid-template-columns: 32px 20px minmax(0, 1fr) max-content minmax(0, 1fr);
+  }
+  .editor-page .line-top [data-slot="select-trigger"] {
+    grid-column: 3 / -1;
+  }
+  .editor-page .line-top input[data-slot="input"] {
+    width: 100% !important;
+  }
+  .editor-page .line-top input:first-of-type {
+    grid-column: 2 / 4;
+  }
+}
+@media (max-width: 390px) {
+  .editor-page .two-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
