@@ -6,7 +6,7 @@ import { build } from "esbuild";
 const { outputFiles } = await build({
   stdin: {
     contents:
-      'export * from "./lib/catalog"; export * from "./lib/scenes"; export * from "./lib/starter-language"',
+      'export * from "./lib/catalog"; export * from "./lib/scenes"; export * from "./lib/starter-language"; export * from "./lib/language"; export * from "./lib/localize-message"',
     resolveDir: process.cwd(),
   },
   bundle: true,
@@ -20,6 +20,8 @@ const {
   scenes,
   catalogAssets,
   starterScene,
+  readLocale,
+  localizeMessage,
 } = await import(
   "data:text/javascript;base64," +
     Buffer.from(outputFiles[0].contents).toString("base64")
@@ -43,15 +45,32 @@ test("a complete invitation is confined to this app and cannot become an API pat
   assert.equal(readDestination("?scene=bunny-solo").scene, "bunny-solo");
 });
 
+test("English is the default and Ukrainian is opt-in", () => {
+  assert.equal(readLocale(undefined), "en");
+  assert.equal(readLocale("unknown"), "en");
+  assert.equal(readLocale("uk"), "uk");
+  const error = "The maximum file size is 25 MB.";
+  assert.equal(localizeMessage(error, "en"), error);
+  assert.equal(localizeMessage(error, "uk"), "Максимальний розмір: 25 МБ.");
+  assert.equal(localizeMessage("Scene not found.", "uk"), "Сцену не знайдено.");
+  for (const scene of scenes) {
+    const translated = starterScene(scene, "uk");
+    assert.equal(translated.language, "Українська");
+    assert.ok(translated.characters.every((c) => c.name));
+    assert.ok(translated.lines.every((line) => line.text));
+    assert.equal(starterScene(translated, "en"), scene);
+  }
+});
+
 test("searches the actual script, film and roles in the selected language", () => {
   assert.ok(
     matchesQuery(
-      starterScene(scenes[0], "en"),
+      scenes[0],
       "  TEXTED    dragon  Sintel",
       String,
     ),
   );
-  assert.ok(matchesQuery(scenes[0], "МАНДРІВНИЦЯ ЛАПИ", String));
+  assert.ok(matchesQuery(starterScene(scenes[0], "uk"), "МАНДРІВНИЦЯ ЛАПИ", String));
   assert.ok(!matchesQuery(scenes[0], "deadline", String));
 });
 

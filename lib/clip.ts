@@ -15,6 +15,6 @@ export async function catalogClipUrl(src: string, signal: AbortSignal) {
     return URL.createObjectURL(blob);
   } catch {
     signal.throwIfAborted();
-    throw new Error("Відео не завантажилось. Перевір мережу.");
+    throw new Error("The video could not load. Check your connection.");
   }
 }

@@ -11,6 +11,6 @@ for (const path of ["/api/upload", "/api/sessions/size-check/render"]) {
     form.set("file", video, "clip.mp4");
     const response = await fetch(origin + path, { method: "POST", body: form });
     assert.equal(response.status, 401);
-    assert.match((await response.json()).error, /Увійди/);
+    assert.match((await response.json()).error, /^Sign in/);
   });
 }

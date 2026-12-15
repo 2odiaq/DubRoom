@@ -1,3 +1,9 @@
+export class ApiError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+  }
+}
+
 export async function api<T = unknown>(
   path: string,
   body?: unknown,
@@ -23,18 +29,18 @@ export async function api<T = unknown>(
   }).catch((error: unknown) => {
     if (error instanceof DOMException && error.name === "TimeoutError")
       throw new Error(
-        "Сервер не відповів вчасно. Перевір стан і повтори спробу.",
+        "Request timed out. Check your progress and try again.",
       );
-    throw new Error("Немає зв’язку з сервером. Перевір підключення.");
+    throw new Error("Can’t reach the server. Check your connection.");
   });
   const data = await res.json().catch(() => {
     if (res.status === 413)
-      throw new Error("Сервер відхилив завантаження через розмір файлу.");
-    throw new Error("Сервер тимчасово недоступний. Спробуй ще раз.");
+      throw new Error("The server rejected the upload because the file was too large.");
+    throw new Error("The server is temporarily unavailable. Try again.");
   });
   if (!res.ok) {
     const error = (data as { error?: string } | null)?.error;
-    throw new Error(error || "Не вдалося виконати дію.");
+    throw new ApiError(res.status, error || "Could not complete the action.");
   }
   return data as T;
 }

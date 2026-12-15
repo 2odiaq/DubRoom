@@ -84,7 +84,7 @@ export function Busy({ text }: { text?: string }) {
   return (
     <div className="busy">
       <LoaderCircle className="spin" size={20} />
-      {text ?? tr("Завантажуємо…", "Loading…")}
+      {text ?? tr("Loading…", "Завантажуємо…")}
     </div>
   );
 }
@@ -119,8 +119,8 @@ export function SceneVideo({
   const playable = !local ? src : buffer?.src === src ? buffer.url : undefined;
   const loadError = () =>
     setError([
-      "Не вдалося завантажити відео. Перевір підключення та повтори спробу.",
       "Couldn't load the video. Check your connection and try again.",
+      "Не вдалося завантажити відео. Перевір підключення та повтори спробу.",
     ]);
   useEffect(() => {
     if (!local) return;
@@ -141,8 +141,8 @@ export function SceneVideo({
     };
   }, [src, local, attempt]);
   const playLabel = playing
-    ? tr("Пауза", "Pause")
-    : tr("Відтворити сцену", "Play scene");
+    ? tr("Pause", "Пауза")
+    : tr("Play scene", "Відтворити сцену");
   async function togglePlay() {
     const v = ref.current;
     if (!v || disabled) return;
@@ -158,8 +158,8 @@ export function SceneVideo({
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") return;
       setError([
-        "Відео не відтворюється. Спробуй інший браузер або перевір підключення.",
         "Playback failed. Try another browser or check your connection.",
+        "Відео не відтворюється. Спробуй інший браузер або перевір підключення.",
       ]);
     }
   }
@@ -203,7 +203,7 @@ export function SceneVideo({
           <div className="video-hit" role="status">
             <LoaderCircle
               className="spin"
-              aria-label={tr("Завантажую кліп", "Loading clip")}
+              aria-label={tr("Loading clip", "Завантажую кліп")}
             />
           </div>
         )}
@@ -236,7 +236,7 @@ export function SceneVideo({
                 setAttempt((n) => n + 1);
               }}
             >
-              {tr("Повторити", "Try again")}
+              {tr("Try again", "Повторити")}
             </Button>
           </div>
         )}
@@ -253,7 +253,7 @@ export function SceneVideo({
         </Button>
         <span>{time(current)}</span>
         <Slider
-          aria-label={tr("Позиція у сцені", "Scene position")}
+          aria-label={tr("Scene position", "Позиція у сцені")}
           min={0}
           max={scene.duration}
           step={0.1}
@@ -270,8 +270,8 @@ export function SceneVideo({
           size="icon"
           aria-label={
             muted
-              ? tr("Увімкнути оригінальний звук", "Unmute original audio")
-              : tr("Вимкнути оригінальний звук", "Mute original audio")
+              ? tr("Unmute original audio", "Увімкнути оригінальний звук")
+              : tr("Mute original audio", "Вимкнути оригінальний звук")
           }
           disabled={disabled}
           onClick={() => setMuted(!muted)}

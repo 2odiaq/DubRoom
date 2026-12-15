@@ -134,9 +134,13 @@ try {
   );
   check(workload(scene.lines).seconds > 0, "Catalog has spoken lines");
   check(
-    boot.scenes.every((item) => item.language === "English"),
+    boot.scenes.every((item) =>
+      item.language === "English" && !/\p{Script=Cyrillic}/u.test(JSON.stringify(item)),
+    ),
     "Starter scripts default to English",
   );
+  const legacy = sceneSchema.parse({ ...scene, genre: "Фентезі", difficulty: "Легка" });
+  check(legacy.genre === "Fantasy" && legacy.difficulty === "Easy", "Legacy filters normalize to English");
   const ukCatalog = await request("bootstrap", null, undefined, 200, {
     headers: { Cookie: "dubroom-language=uk" },
   });
@@ -157,7 +161,8 @@ try {
     reopened.snapshot.lines[0].text === ukStarter.lines[0].text,
     "Existing rooms keep the chosen script",
   );
-  await request("sessions", null, { templateId: scene.id }, 401);
+  const unsigned = await request("sessions", null, { templateId: scene.id }, 401);
+  check(unsigned.error.startsWith("Sign in"), "API errors default to English");
   await request("profile", "host", { name: "Host" }, 403, {
     headers: { Origin: "https://evil.example" },
   });

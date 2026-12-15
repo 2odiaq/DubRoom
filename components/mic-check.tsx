@@ -73,12 +73,12 @@ export function MicCheck({
       if (!navigator.mediaDevices?.getUserMedia)
         throw new Error(
           tr(
-            "Для мікрофона потрібен HTTPS або localhost.",
             "Microphone access requires HTTPS or localhost.",
+            "Для мікрофона потрібен HTTPS або localhost.",
           ),
         );
       if (!supportedMime())
-        throw new Error("Цей браузер не підтримує запис. Спробуй Chrome, Edge або Safari.");
+        throw new Error("This browser does not support recording. Try Chrome, Edge or Safari.");
       const s = await navigator.mediaDevices.getUserMedia({
         audio: {
           deviceId: selected === "default" ? undefined : { exact: selected },
@@ -100,8 +100,8 @@ export function MicCheck({
               stop();
               setDevice("default");
               setError([
-                "Мікрофон від’єднано. Під’єднай його знову.",
                 "Microphone disconnected. Reconnect it to continue.",
+                "Мікрофон від’єднано. Під’єднай його знову.",
               ]);
             }
           },
@@ -141,17 +141,17 @@ export function MicCheck({
       setError(
         e instanceof Error && e.name === "NotAllowedError"
           ? [
-              "Доступ до мікрофона не надано. Дозволь його у налаштуваннях цього сайту.",
               "Allow microphone access in this site's settings.",
+              "Доступ до мікрофона не надано. Дозволь його у налаштуваннях цього сайту.",
             ]
           : e instanceof Error && (e.name === "NotFoundError" || e.name === "OverconstrainedError")
             ? [
-                "Мікрофон не знайдено. Під’єднай його та спробуй ще раз.",
                 "No microphone found. Connect one and try again.",
+                "Мікрофон не знайдено. Під’єднай його та спробуй ще раз.",
               ]
             : e instanceof Error
               ? e.message
-              : ["Мікрофон недоступний.", "Microphone unavailable."],
+              : ["Microphone unavailable.", "Мікрофон недоступний."],
       );
     } finally {
       setBusy(false);
@@ -185,15 +185,15 @@ export function MicCheck({
         {active ? <CheckCircle2 size={17} className="success" /> : <Headphones size={19} />}
         <h3>
           {compact && active
-            ? tr("Мікрофон увімкнено", "Microphone on")
-            : tr("Перевірка мікрофона", "Microphone check")}
+            ? tr("Microphone on", "Мікрофон увімкнено")
+            : tr("Microphone check", "Перевірка мікрофона")}
         </h3>
       </div>
       {(!active || showSettings) && (
         <p className="muted">
           {tr(
-            "Одягни навушники, щоб звук сцени не потрапляв у запис.",
             "Wear headphones to keep the scene audio out of your recording.",
+            "Одягни навушники, щоб звук сцени не потрапляв у запис.",
           )}
         </p>
       )}
@@ -208,18 +208,18 @@ export function MicCheck({
               }}
               disabled={busy || locked}
             >
-              <SelectTrigger className="full-width" aria-label={tr("Мікрофон", "Microphone")}>
+              <SelectTrigger className="full-width" aria-label={tr("Microphone", "Мікрофон")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="default">
-                  {tr("Мікрофон за замовчуванням", "Default microphone")}
+                  {tr("Default microphone", "Мікрофон за замовчуванням")}
                 </SelectItem>
                 {devices
                   .filter((d) => d.deviceId !== "default")
                   .map((d) => (
                     <SelectItem key={d.deviceId} value={d.deviceId}>
-                      {d.label || tr("Мікрофон", "Microphone")}
+                      {d.label || tr("Microphone", "Мікрофон")}
                     </SelectItem>
                   ))}
               </SelectContent>
@@ -228,7 +228,7 @@ export function MicCheck({
           <div
             className="mic-meter"
             role="meter"
-            aria-label={tr("Рівень мікрофона", "Microphone level")}
+            aria-label={tr("Microphone level", "Рівень мікрофона")}
             aria-valuenow={Math.round(level)}
             aria-valuemin={0}
             aria-valuemax={100}
@@ -244,10 +244,10 @@ export function MicCheck({
           </div>
           <div className="mic-label">
             {level > 90
-              ? tr("Надто голосно — відсунь мікрофон", "Too loud. Move the microphone farther away.")
+              ? tr("Too loud. Move the microphone farther away.", "Надто голосно — відсунь мікрофон")
               : level > 7
-                ? tr("Тебе добре чути", "Your level is good")
-                : tr("Скажи кілька слів", "Say a few words")}
+                ? tr("Your level is good", "Тебе добре чути")
+                : tr("Say a few words", "Скажи кілька слів")}
           </div>
           {compact && (
             <Button
@@ -258,7 +258,7 @@ export function MicCheck({
               disabled={busy || locked}
             >
               <SlidersHorizontal />
-              {expanded ? tr("Згорнути", "Collapse") : tr("Тест і налаштування", "Test & settings")}
+              {expanded ? tr("Collapse", "Згорнути") : tr("Test & settings", "Тест і налаштування")}
             </Button>
           )}
           {showSettings && (
@@ -270,21 +270,21 @@ export function MicCheck({
               >
                 {testProgress === null ? <Mic2 /> : <Square />}
                 {testProgress === null
-                  ? tr("Тестовий запис · 4 с", "Record a test · 4 s")
+                  ? tr("Record a test · 4 s", "Тестовий запис · 4 с")
                   : tr(
-                      `Скасувати · ${Math.ceil(4 * (1 - testProgress))} с`,
                       `Cancel · ${Math.ceil(4 * (1 - testProgress))} s`,
+                      `Скасувати · ${Math.ceil(4 * (1 - testProgress))} с`,
                     )}
               </Button>
               <Button variant="ghost" onClick={stop} disabled={busy || locked}>
-                {tr("Вимкнути", "Turn off")}
+                {tr("Turn off", "Вимкнути")}
               </Button>
             </div>
           )}
           {showSettings && sample && !locked && testProgress === null && (
             <audio
               controls
-              aria-label={tr("Тестовий запис", "Test recording")}
+              aria-label={tr("Test recording", "Тестовий запис")}
               src={sample}
               className="full-width"
             />
@@ -293,7 +293,7 @@ export function MicCheck({
       ) : (
         <Button className="mic-connect" onClick={() => connect()} disabled={busy || locked}>
           <Mic2 />
-          {busy ? tr("Підключаємо…", "Connecting…") : tr("Увімкнути мікрофон", "Enable microphone")}
+          {busy ? tr("Connecting…", "Підключаємо…") : tr("Enable microphone", "Увімкнути мікрофон")}
         </Button>
       )}
       {error && (

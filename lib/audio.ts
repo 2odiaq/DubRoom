@@ -18,10 +18,10 @@ export function download(blob: Blob, name: string) {
 }
 export function pause(ms: number, signal?: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) return reject(new DOMException("Скасовано", "AbortError"));
+    if (signal?.aborted) return reject(new DOMException("Canceled", "AbortError"));
     const abort = () => {
       clearTimeout(timer);
-      reject(new DOMException("Скасовано", "AbortError"));
+      reject(new DOMException("Canceled", "AbortError"));
     };
     const timer = setTimeout(
       () => {
@@ -49,7 +49,7 @@ export async function seek(video: HTMLVideoElement, t: number, signal?: AbortSig
       };
       const failed = () => {
         cleanup();
-        reject(new Error("Не вдалося відкрити відео."));
+        reject(new Error("Could not open the video."));
       };
       const aborted = () => {
         cleanup();
@@ -60,8 +60,8 @@ export async function seek(video: HTMLVideoElement, t: number, signal?: AbortSig
         reject(
           new Error(
             event === "loadedmetadata"
-              ? "Відео не завантажилось. Перевір мережу."
-              : "Не вдалося перейти до потрібного кадру.",
+              ? "The video could not load. Check your connection."
+              : "Could not seek to the selected frame.",
           ),
         );
       }, 20000);
@@ -85,9 +85,9 @@ export async function recordAudio(
   onProgress: (n: number) => void,
   onStart?: () => Promise<void>,
 ) {
-  if (!supportedMime()) throw new Error("Цей браузер не підтримує запис. Спробуй Chrome, Edge або Safari.");
+  if (!supportedMime()) throw new Error("This browser does not support recording. Try Chrome, Edge or Safari.");
   if (!stream.getAudioTracks().some((t) => t.readyState === "live"))
-    throw new Error("Мікрофон від’єднано.");
+    throw new Error("The microphone was disconnected.");
   const recorder = new MediaRecorder(stream, { mimeType: supportedMime() });
   const chunks: BlobPart[] = [];
   signal.throwIfAborted();
@@ -117,7 +117,7 @@ export async function recordAudio(
     };
     recorder.onerror = () => {
       cleanup();
-      reject(new Error("Мікрофон перервав запис. Спробуй ще раз."));
+      reject(new Error("Microphone recording stopped. Try again."));
     };
     recorder.onstop = () => {
       cleanup();
@@ -126,7 +126,7 @@ export async function recordAudio(
         !stream.getAudioTracks().some((track) => track.readyState === "live") ||
         elapsed() < seconds - 0.25
       ) {
-        reject(new Error("Запис перервався. Перевір мікрофон і запиши дубль ще раз."));
+        reject(new Error("Recording was interrupted. Check your microphone and record the take again."));
         return;
       }
       resolve({
@@ -184,9 +184,9 @@ export async function mixedAudio(session: Session, backgroundGain = 0.5, signal?
     const selected = selectedIds.get(line.id);
     if (!selected) return;
     const take = takes.get(selected);
-    if (!take) throw new Error("Не вдалося завантажити один із дублів.");
+    if (!take) throw new Error("Could not load one of the takes.");
     const response = await fetch(`/api/media/${take.media_id}`, { signal });
-    if (!response.ok) throw new Error("Не вдалося завантажити один із дублів.");
+    if (!response.ok) throw new Error("Could not load one of the takes.");
     const buffer = await context.decodeAudioData(await response.arrayBuffer());
     signal?.throwIfAborted();
     const source = context.createBufferSource();
@@ -217,7 +217,7 @@ export async function mixedAudio(session: Session, backgroundGain = 0.5, signal?
   }
   if (scene.background && backgroundGain > 0) {
     const response = await fetch(scene.background, { signal });
-    if (!response.ok) throw new Error("Не вдалося завантажити фонову доріжку.");
+    if (!response.ok) throw new Error("Could not load the background track.");
     const buffer = await context.decodeAudioData(await response.arrayBuffer());
     const source = context.createBufferSource();
     source.buffer = buffer;
@@ -308,7 +308,7 @@ async function recordVideoInRealTime(
 ) {
   const mime = supportedMime(true);
   if (!mime)
-    throw new Error("Експорт відео недоступний у цьому браузері. Завантаж WAV або відкрий Chrome / Edge.");
+    throw new Error("Video export is unavailable in this browser. Download the WAV file or open Chrome or Edge.");
   const scene = session.snapshot;
   const video = document.createElement("video");
   video.crossOrigin = "anonymous";
@@ -355,10 +355,10 @@ async function recordVideoInRealTime(
       recorder!.ondataavailable = (e) => {
         if (e.data.size) chunks.push(e.data);
       };
-      recorder!.onerror = () => reject(new Error("Помилка кодування відео."));
+      recorder!.onerror = () => reject(new Error("Could not encode the video."));
       recorder!.onstop = () =>
         signal.aborted
-          ? reject(new DOMException("Скасовано", "AbortError"))
+          ? reject(new DOMException("Canceled", "AbortError"))
           : resolve(new Blob(chunks, { type: mime }));
     });
     void completed.catch(() => {});
@@ -378,12 +378,12 @@ async function recordVideoInRealTime(
         break;
       }
       if (document.hidden)
-        throw new Error("Експорт зупинено: вкладка стала неактивною. Повтори експорт і залиш її видимою.");
+        throw new Error("Export stopped because the tab was hidden. Start another export and keep the tab visible.");
       onProgress(Math.min(0.99, (performance.now() - began) / scene.duration / 1000));
       await pause(80);
-      if (video.error) throw new Error("Помилка відео під час експорту.");
+      if (video.error) throw new Error("A video error occurred during export.");
       if (video.readyState < 3 && !video.ended)
-        throw new Error("Відео буферизується. Дочекайся завантаження й повтори експорт.");
+        throw new Error("The video is buffering. Wait for it to load, then export again.");
     }
     source.stop();
     video.pause();

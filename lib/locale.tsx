@@ -9,7 +9,7 @@ import type { Scene } from "./types";
 function translations(locale: Locale) {
   return {
     locale,
-    t: (uk: string, en: string) => locale === "uk" ? uk : en,
+    t: (en: string, uk: string) => locale === "uk" ? uk : en,
     label: (value: string) => formatLabel(value, locale),
     sceneText: (scene: Scene) => starterScene(scene, locale),
     message: (error: string) => localizeMessage(error, locale),

@@ -16,19 +16,19 @@ export const pageText = {
   },
 };
 
-const labels: Record<string, string> = {
-  "Усі сцени": "All scenes", "Комедія": "Comedy", "Фентезі": "Fantasy",
-  "Пригоди": "Adventure", "Драма": "Drama", "Анімація": "Animation",
-  "Легка": "Easy", "Середня": "Medium", "Складна": "Hard",
-  "Українська": "Ukrainian", "Англійська": "English",
-  "Творча озвучка": "Creative dubbing", "Для компанії": "For groups",
-  "Швидкий дубль": "Quick take", "Власна сцена": "Custom scene",
-  "Авторський контент": "Original content",
+const ukrainianLabels: Record<string, string> = {
+  "All scenes": "Усі сцени", "Comedy": "Комедія", "Fantasy": "Фентезі",
+  "Adventure": "Пригоди", "Drama": "Драма", "Animation": "Анімація",
+  "Easy": "Легка", "Medium": "Середня", "Hard": "Складна",
+  "Ukrainian": "Українська", "English": "Англійська",
+  "Creative dubbing": "Творча озвучка", "For groups": "Для компанії",
+  "Quick take": "Швидкий дубль", "Custom scene": "Власна сцена",
+  "Original content": "Авторський контент",
 };
 
-const ukrainianLabels = Object.fromEntries(Object.entries(labels).map(([uk, en]) => [en, uk]));
+const englishLabels = Object.fromEntries(Object.entries(ukrainianLabels).map(([en, uk]) => [uk, en]));
 
 export function formatLabel(value: string, locale: Locale) {
-  const dictionary = locale === "uk" ? ukrainianLabels : labels;
+  const dictionary = locale === "uk" ? ukrainianLabels : englishLabels;
   return Object.hasOwn(dictionary, value) ? dictionary[value] : value;
 }

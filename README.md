@@ -1,99 +1,108 @@
 # DubRoom
 
-Браузерна студія спільного дубляжу. Початкова мова інтерфейсу та стартових сценаріїв — англійська. У меню можна вибрати українську. Браузер запам’ятовує вибір, а створена кімната зберігає сценарій мовою, обраною під час її створення.
+Record a new voice track for a movie scene in your browser, on your own or with up to seven friends. Pick a script, rehearse against the video, record as many takes as you like and choose which ones go into the final mix.
 
-Для презентації є [готовий маршрут на три хвилини](DEMO.md) з тестом мікрофона та коротким сольним сценарієм.
+**Start with the [three-minute demo](DEMO.md)** to try a four-line solo dub. You can also explore all six starter scenes and rehearse without a microphone or an account.
 
-## Що реалізовано
+English is the default for the interface and starter scripts. You can switch to Ukrainian in the language menu. The browser remembers your choice. Each room keeps the script in the language selected when the room was created.
 
-- У майстерні є шість творчих сценаріїв до відкритих фільмів Blender. Пошук охоплює назву, фільм, ролі та репліки. Доступні фільтри, закладки та повернення до незавершеної сесії.
-- Репетиція до входу в кімнату підтримує інтерактивний сценарій, синхронні субтитри та циклічне відтворення обраної репліки. Мікрофон для цього не потрібен.
-- Редактор підтримує завантаження кліпу перетягуванням, персонажів, інтерактивну шкалу часу, поділ і злиття реплік, імпорт SRT і WebVTT, експорт SRT, фонову доріжку, скасування і повтор змін. Стартова сцена зберігається у приватній копії. Редактор попереджає про незбережені зміни. Кімната зберігає власну копію сценарію.
-- Кімнати до 8 учасників: запрошення з секретом, ручний або збалансований розподіл ролей, готовність, чат, блокування входу, зміна ведучого після від’єднання.
-- Режими: студія за репліками, імпровізація, спільний запис наживо, сліпий сценарій.
-- Запис: вибір і перевірка мікрофона, рівень сигналу, відлік, багато дублів, вибір і підтвердження фінального дубля.
-- Збереження: серверне аудіосховище, локальний резерв у IndexedDB, повторне завантаження після збоїв, відновлення кімнат.
-- Web Audio вирівнює гучність і розставляє репліки за таймкодами. Мікс можна прослухати перед експортом у WAV або відео. Якщо збереження готового відео перервалося, його можна надіслати повторно без повторного кодування, доки вкладка відкрита і дублі не змінено.
-- Прем’єра: спільний старт, завантаження, приватні роботи, роботи за посиланням, публічна стрічка, вподобання, коментарі, ремікси, скарги. Публікація чужого голосу потребує згоди його автора в кімнаті.
-- Відкликання згоди на публікацію робить приватними публічні й доступні за посиланням роботи з цієї кімнати, де серед авторів запису є цей учасник. Уже завантажені копії залишаються у їхніх власників.
-- Вхід через ChatGPT у Sites. У режимі розробки на localhost використовується тестовий профіль Seedy.
-- WebMCP: пошук каталогу та відкриття прев’ю з перевіркою аргументів.
+## Run locally
 
-## Швидкий старт локально
-
-Потрібні Node.js 22.13+ та npm. У цьому робочому каталозі залежності встановлено, а обидві міграції вже застосовано.
-
-```sh
-npm run dev
-```
-
-Відкрити http://localhost:5173 і натиснути «Увійти». На localhost це вхід у тестовий профіль, без зовнішнього облікового запису.
-
-Для **нової копії без бази**:
+Use Node.js 22.13 or later and npm. From a fresh clone, install dependencies and build once to generate the local Worker configuration.
 
 ```sh
 npm ci
 npm run build
+```
+
+Initialize an empty local D1 database by running both migrations in order. Apply each migration only once.
+
+```sh
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_sweet_true_believers.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_nosy_ultimates.sql
+```
+
+Start the development server. On subsequent runs, this is the only command you need.
+
+```sh
 npm run dev
 ```
 
-Не застосовувати одну міграцію двічі. Локальні дані зберігаються в `.wrangler/state`, файли й резерви користувача також залежать від браузерного профілю. Міграції production застосовує Sites під час розгортання. Для іншого середовища вибрати portable/managed-linux через Sites configure-execution-profile перед запуском.
+Open [the workshop](http://localhost:5173/) and choose **Sign in** to use the local test profile, Seedy. All localhost tabs share this identity. To test multiple performers, use separate accounts on the same Sites deployment.
 
-## Перевірки
+Local Worker data lives in `.wrangler/state`. The browser stores backup takes in IndexedDB, so use the same browser profile to recover an interrupted upload. Fresh clones use the portable execution profile. Sites can also configure a managed Linux environment.
+
+## What you can do
+
+- **Find and rehearse a scene.** Search by film, title, character or dialogue. Filter scenes, bookmark favorites and resume unfinished sessions. Select a line to loop it with synchronized subtitles.
+- **Write a script.** Drop in a clip, create characters and adjust timing on the timeline. Split or merge lines, import SRT or WebVTT, export SRT and add a background track. The editor supports undo, redo and unsaved change warnings. Editing a starter scene creates a private copy. Existing rooms keep their own scripts.
+- **Direct a room.** Share an invitation link, assign roles manually or balance the workload automatically. Participants can chat and mark themselves ready. The host can lock entry. If the host disconnects, another participant takes over.
+- **Record together.** Work line by line, improvise, record a synchronized live take or try a blind script. Check your microphone level, follow the countdown and compare takes before approving a performance.
+- **Mix and export.** Web Audio balances levels and places the selected takes at their script timestamps. Preview the mix, download a WAV or create a video. If the final upload fails, keep the tab open and the takes unchanged to retry without encoding again.
+- **Host a premiere.** Start playback together, download the result or save it privately, by link or publicly. The community feed supports likes, comments, remixes and reports.
+- **Explore with WebMCP.** Connected tools can search the catalog and open scene previews. DubRoom validates their arguments.
+
+Publishing another participant’s voice requires their consent in the room. If they withdraw consent, public and unlisted dubs from that room containing their performance become private. People who already downloaded a copy keep it.
+
+## Verification
 
 ```sh
 npm run check
 ```
 
-Інтеграційні тести використовують ізольовані D1/R2, синтетичних учасників і згенерований WAV. Перевіряють права доступу, запрошення, ролі, повторні завантаження, версії, погодження публікації, медіадіапазони, чат і SRT. Тестовий Worker не входить у застосунок.
+This runs TypeScript checks, API integration tests, catalog and editor tests, a production build and deployment artifact checks. On Windows, stop any local `npm start` process using `dist` before rebuilding.
 
-`npm run check` послідовно перевіряє типи, сервер, каталог і редактор, збирає застосунок та перевіряє файли розгортання. У Windows перед повторним збиранням зупини локальний `npm start`, якщо він використовує папку `dist`.
+The integration suite uses isolated D1 and R2 instances, synthetic participants and generated WAV audio. It covers access control, invitations, roles, upload retries, versioning, publication consent, media ranges, chat and subtitles. The test Worker stays out of the application bundle.
 
-Коли `npm run dev` працює на порту 5173, `npm run test:limits` перевіряє, що обидва маршрути приймають запит із відеофайлом розміром 25 МіБ і передають його на перевірку входу.
+Two additional checks exercise the running app.
 
-`tests/media-harness.tsx` перевіряє браузерні MediaRecorder/Web Audio/IndexedDB з синтетичним звуком і canvas, без мікрофона. Для повторення тимчасово створити `app/media-check/page.tsx` з `export { default } from "../../tests/media-harness";`, увійти локально й відкрити `/media-check`. Тест створює лише локальну тестову кімнату. Видалити тимчасову сторінку перед production build.
+- With the development server on port 5173, run `npm run test:limits` to verify that both upload routes accept a 25 MiB multipart request and reach authentication.
+- To test MediaRecorder, Web Audio and IndexedDB with synthetic audio and canvas video, temporarily create `app/media-check/page.tsx` containing `export { default } from "../../tests/media-harness";`. Sign in locally and visit [/media-check](http://localhost:5173/media-check). This creates a local test room. Remove the temporary page before building for production.
 
-## Розгортання в Sites
+## Optional transcription
 
-1. Виконай `npm run check`. Для перевірки зібраного Worker на локальній базі запусти `npm start`. Локальна імітація входу доступна лише через `npm run dev`.
-2. Збережи прив’язки `DB` (D1) та `BUCKET` (R2) і наявний ідентифікатор проєкту в `.openai/hosting.json`. У збірку входять Worker, статичні файли клієнта, каталог `dist/.openai` із маніфестом і SQL-міграціями. Дані `.wrangler/state` та локальні секрети залишаються на комп’ютері.
-3. Розгортай перевірену версію з вихідного коду через Sites. Вхід залежить від заголовків автентифікації, які додає Sites. При іншому хостингу потрібен довірений механізм перевірки особи та видалення однойменних заголовків із зовнішніх запитів.
-4. Після розгортання перевір через HTTPS вхід із двох акаунтів, прийняття запрошення, запис, спільну прем’єру та відкликання згоди. Доступ до самого сайту визначають налаштування Sites. Посилання кімнати не надає доступу до закритого сайту.
+The editor can transcribe an uploaded clip on the server through the OpenAI Audio API. Set `OPENAI_API_KEY` as a hosting secret or put it in an untracked local `.dev.vars` file. Manual editing and subtitle imports work without a key.
 
-## AI-транскрипція
+DubRoom caches the transcript for each file. Assign characters in the editor after importing the transcript. The automated checks do not exercise paid transcription.
 
-Редактор підтримує серверну транскрипцію завантаженого кліпу через OpenAI Audio API. Потрібен `OPENAI_API_KEY`: у хостингу налаштувати як secret, локально — у незакоміченому `.dev.vars`. Без ключа редактор, ручні репліки та SRT працюють; кнопка AI пояснює недоступність. Результат обробки кешується для того самого файлу. Автоматичного визначення персонажів немає: їх призначають у редакторі. Реальну платну API-транскрипцію без ключа не перевіряли.
+## Deploy to Sites
 
-## Поточні межі
+1. Run `npm run check`. To inspect the built Worker with the local database, run `npm start`. The local sign-in simulator is available only through `npm run dev`.
+2. Preserve the project ID and the `DB` (D1) and `BUCKET` (R2) bindings in `.openai/hosting.json`. The build includes the Worker, client assets, manifest and SQL migrations under `dist`. Local secrets and `.wrangler/state` stay on your machine.
+3. Deploy the verified source through Sites, which applies production migrations and supplies ChatGPT identity headers. Other hosts must strip incoming identity headers and supply verified identities through a trusted authentication layer.
+4. Over HTTPS, test two accounts, an invitation, recording, a shared premiere and consent withdrawal. Sites controls access to the deployment. A room invitation cannot grant access to a restricted site.
 
-- Кліпи до 120 с і 25 МБ; аудіодубль до 10 МБ; зберігання до 500 МБ на профіль.
-- За підтримки WebCodecs браузер збирає відео за часовими мітками вихідних кадрів. Формат залежить від доступних кодеків: MP4 (H.264/AAC) або WebM (VP8/Opus). Для браузерів без відповідних кодеків використовується запис через MediaRecorder у реальному часі. Під час такого запису вкладка має залишатися видимою.
-- Синхронізація кімнати опитує сервер кожні 2.5 с і використовує запланований старт; це не WebRTC-голосовий чат і не гарантія студійної синхронності між пристроями.
-- Немає автоматичного відділення музики від оригінального голосу, клонування голосів, AI-оцінки акторської гри, платежів, рейтингової системи чи панелі модератора. Скарги зберігаються для ручної обробки.
-- Це приватна початкова версія. Публічний режим роботи всередині DubRoom не змінює зовнішній доступ до самого сайту. Перед відкриттям широкій аудиторії потрібні модерація, політика зберігання/видалення, контроль витрат, навантажувальні випробування й налаштування доступу Sites.
-- Стартові фрагменти зберігаються у `public/scenes`. Для точного перемотування браузер завантажує обраний короткий кліп цілком. Для завантажених користувачем відео працюють HTTP-діапазони. Для сервера, кімнат і збереження дублів потрібне підключення до застосунку.
+## Limits and release status
 
-## Структура
+- Clips can be up to 120 seconds and 25 MB. Each audio take can be up to 10 MB. Storage is limited to 500 MB per profile.
+- WebCodecs uses the source frame timestamps to produce MP4 (H.264/AAC) or WebM (VP8/Opus), depending on browser support. The real-time MediaRecorder fallback requires a visible tab.
+- Rooms poll the server every 2.5 seconds and use a scheduled start. Timing can vary across devices. There is no live WebRTC voice chat.
+- The browser downloads each selected starter clip in full for accurate seeking. User uploads support HTTP range requests. Rooms and server-side saves require a connection.
+- There is no automatic voice isolation, voice cloning, AI performance scoring, billing, ranking or moderation dashboard. Reports are stored for manual review.
+- This is a private early release. Public visibility within DubRoom still respects Sites access settings. Wider distribution requires moderation, retention and deletion policies, cost controls, load testing and a review of site access.
 
-- `components/dubroom.tsx` — каталог, навігація, бібліотека, спільнота.
-- `components/template-editor.tsx` — завантаження й редактор сценаріїв.
-- `components/room.tsx` — кімната, студія, прем’єра.
-- `components/script-preview.tsx`, `lib/clip.ts` — репетиція і буферизація фрагментів.
-- `lib/audio.ts`, `lib/video-export.ts` — запис, мікс, відеоекспорт, локальні резерви.
-- `lib/server.ts` — API, правила доступу, D1/R2, транскрипція.
-- `db/schema.ts`, `drizzle/` — схема та міграції.
-- `tests/` — інтеграційна та браузерна перевірки.
+## Code map
 
-## Джерела відео
+| Area | Files |
+| --- | --- |
+| Workshop, navigation, library and community | [dubroom.tsx](components/dubroom.tsx) |
+| Uploads and script editing | [template-editor.tsx](components/template-editor.tsx) |
+| Rooms, recording and premieres | [room.tsx](components/room.tsx) |
+| Rehearsal and buffering | [script-preview.tsx](components/script-preview.tsx), [clip.ts](lib/clip.ts) |
+| Mixing, video export and local backups | [audio.ts](lib/audio.ts), [video-export.ts](lib/video-export.ts) |
+| Language preferences and starter scripts | [language.ts](lib/language.ts), [scenes.ts](lib/scenes.ts), [starter-language.ts](lib/starter-language.ts) |
+| API, permissions, storage and transcription | [server.ts](lib/server.ts) |
+| Database and migrations | [schema.ts](db/schema.ts), [drizzle](drizzle/) |
+| Integration and browser checks | [tests](tests/) |
 
-Фрагменти й обкладинки © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Оригінали обрізано, перекодовано в MP4 та WebP. Для DubRoom створено нові українські й англійські сценарії. Джерело вказане у вікні перегляду й експортованому відео. Користувач підтверджує права на власні матеріали перед завантаженням.
+## Film credits
 
-| Фільм | Фрагменти | Час в оригіналі |
-|---|---|---|
+Clips and artwork © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The excerpts were trimmed and converted to MP4 and WebP. DubRoom supplies original English and Ukrainian scripts. Credits appear in the preview and exported video. Uploaders must confirm they have rights to their material.
+
+| Film | Clip IDs | Original timestamps |
+| --- | --- | --- |
 | [Big Buck Bunny](https://peach.blender.org/about/) | bunny, bunny-solo | 02:10–02:34, 01:00–01:20 |
 | [Sintel](https://durian.blender.org/sharing/) | sintel, sintel-night | 02:50–03:20, 01:50–02:18 |
 | [Tears of Steel](https://mango.blender.org/sharing/) | steel, steel-fast | 02:45–03:21, 01:20–01:50 |
 
-`steel-v1.mp4` зберігає старий фрагмент 00:50–01:26 для сумісності з наявними записами. Зображення на головній сторінці походить із [галереї Sintel](https://studio.blender.org/projects/sintel/).
+`steel-v1.mp4` preserves the earlier 00:50–01:26 excerpt for existing recordings. The workshop hero image comes from the [Sintel gallery](https://studio.blender.org/projects/sintel/).

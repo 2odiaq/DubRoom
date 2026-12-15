@@ -119,7 +119,7 @@ export async function renderTimeline(
         currentTime = currentTime === null ? 0 : next;
       }
       signal.throwIfAborted();
-      if (currentTime === null) throw new Error("У вибраному фрагменті немає відеокадрів.");
+      if (currentTime === null) throw new Error("There are no video frames in the selected clip.");
       await video.add(currentTime, scene.duration - currentTime);
       video.close();
     }

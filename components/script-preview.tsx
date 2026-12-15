@@ -43,7 +43,7 @@ export function ScriptPreview({ scene }: { scene: Scene }) {
     void v.play().catch((e) => {
       if (e.name !== "AbortError")
         toast.error(
-          t("Не вдалося відтворити репліку.", "Could not play this line."),
+          t("Could not play this line.", "Не вдалося відтворити репліку."),
         );
     });
   }
@@ -86,13 +86,13 @@ export function ScriptPreview({ scene }: { scene: Scene }) {
       </SceneVideo>
       <section className="preview-script">
         <div className="preview-tools">
-          <h3>{t("Сценарій", "Script")}</h3>
+          <h3>{t("Script", "Сценарій")}</h3>
           <button
             type="button"
             aria-pressed={repeat}
             disabled={!ready}
-            title={t("Повторювати репліку", "Loop line")}
-            aria-label={t("Повторювати репліку", "Loop line")}
+            title={t("Loop line", "Повторювати репліку")}
+            aria-label={t("Loop line", "Повторювати репліку")}
             onClick={() => {
               if (!repeat && current) rehearse(current.start, current.id);
               setRepeat(!repeat);
@@ -103,8 +103,8 @@ export function ScriptPreview({ scene }: { scene: Scene }) {
           <button
             type="button"
             aria-pressed={subtitles}
-            title={t("Субтитри", "Captions")}
-            aria-label={t("Субтитри", "Captions")}
+            title={t("Captions", "Субтитри")}
+            aria-label={t("Captions", "Субтитри")}
             onClick={() => setSubtitles(!subtitles)}
           >
             {subtitles ? <Captions size={19} /> : <CaptionsOff size={19} />}
@@ -112,8 +112,8 @@ export function ScriptPreview({ scene }: { scene: Scene }) {
         </div>
         <p>
           {t(
-            "Натисни на репліку, щоб відрепетирувати її.",
             "Select a line to rehearse it. No mic needed.",
+            "Натисни на репліку, щоб відрепетирувати її.",
           )}
         </p>
         <div className="script-cues" ref={list}>

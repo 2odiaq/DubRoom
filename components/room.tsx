@@ -43,7 +43,7 @@ import {
 } from "@/components/ui/dialog";
 import { MicCheck } from "./mic-check";
 import { Busy, SceneVideo, SelectField } from "./shared";
-import { api } from "@/lib/api-client";
+import { api, ApiError } from "@/lib/api-client";
 import { balance, workload } from "@/lib/domain";
 import { time } from "@/lib/scenes";
 import {
@@ -118,7 +118,7 @@ export function Room({
     [recordProgress, setRecordProgress] = useState(0),
     [currentTime, setCurrentTime] = useState(0),
     [pending, setPending] = useState<PendingTake[]>([]),
-    [status, setStatus] = useState<[string, string]>(["Усі зміни збережено", "All changes saved"]),
+    [status, setStatus] = useState<[string, string]>(["All changes saved", "Усі зміни збережено"]),
     [exporting, setExporting] = useState(false),
     [uploadingVideo, setUploadingVideo] = useState(false),
     [preview, setPreview] = useState<{ url: string; key: string } | null>(null),
@@ -167,7 +167,7 @@ export function Room({
     } catch (e) {
       if (mounted.current && seq === fetchSeq.current) {
         setConnection(false);
-        if (e instanceof Error && e.message.startsWith("Кімната недоступна.")) {
+        if (e instanceof ApiError && e.status === 403) {
           setSession(null);
           setError(e.message);
           abort.current?.abort();
@@ -359,8 +359,8 @@ export function Room({
     }
     setStatus(
       failure
-        ? ["Є незбережені дублі", "Some takes are pending"]
-        : ["Усі дублі збережено", "All takes saved"],
+        ? ["Some takes are pending", "Є незбережені дублі"]
+        : ["All takes saved", "Усі дублі збережено"],
     );
     if (failure) throw failure;
   }
@@ -369,8 +369,8 @@ export function Room({
     for (const take of takes) {
       await pendingSave(take).catch(() =>
         setError([
-          "Локальна резервна копія недоступна. Не закривай вкладку до збереження на сервері.",
           "A local backup is unavailable. Keep this tab open until the upload finishes.",
+          "Локальна резервна копія недоступна. Не закривай вкладку до збереження на сервері.",
         ]),
       );
     }
@@ -438,14 +438,14 @@ export function Room({
     if (target) setActiveId(target.id);
     setRecordProgress(0);
     setError("");
-    setStatus(["Готуємо відео…", "Preparing video…"]);
+    setStatus(["Preparing video…", "Готуємо відео…"]);
     const stop = () => video.pause();
     signal.addEventListener("abort", stop);
     try {
       video.muted = true;
       await seek(video, scene.offset + (target?.start ?? 0), signal);
       const start = localStart ?? Date.now() + 3000;
-      setStatus(["Приготуйся", "Get ready"]);
+      setStatus(["Get ready", "Приготуйся"]);
       while (Date.now() < start) {
         setCountdown(Math.ceil((start - Date.now()) / 1000));
         await pause(Math.min(80, start - Date.now()), signal);
@@ -453,8 +453,8 @@ export function Room({
       if (Date.now() - start > 1000)
         throw new Error(
           tr(
-            "Не встигли підготувати відео. Ведучий може запустити сцену ще раз.",
             "The video wasn't ready in time. The host can restart the scene.",
+            "Не встигли підготувати відео. Ведучий може запустити сцену ще раз.",
           ),
         );
       setCountdown(null);
@@ -466,14 +466,14 @@ export function Room({
         async () => {
           await video.play();
           signal.throwIfAborted();
-          setStatus(["Триває запис", "Recording"]);
+          setStatus(["Recording", "Триває запис"]);
           setCapturing(true);
         },
       );
       video.pause();
       setCapturing(false);
       setSaving(true);
-      setStatus(["Зберігаємо запис…", "Saving recording…"]);
+      setStatus(["Saving recording…", "Зберігаємо запис…"]);
       const take = { sessionId: id, userId: user.id };
       if (target) {
         await saveTakes([{ ...take, id: crypto.randomUUID(), lineId: target.id, ...result }]);
@@ -496,10 +496,10 @@ export function Room({
         );
       }
     } catch (e) {
-      if (signal.aborted) setStatus(["Запис скасовано", "Recording cancelled"]);
+      if (signal.aborted) setStatus(["Recording cancelled", "Запис скасовано"]);
       else {
         setError((e as Error).message);
-        setStatus(["Перевір стан запису", "Check recording status"]);
+        setStatus(["Check recording status", "Перевір стан запису"]);
       }
     } finally {
       signal.removeEventListener("abort", stop);
@@ -558,8 +558,8 @@ export function Room({
           .play()
           .catch(() =>
             setError([
-              "Натисни відтворення, щоб браузер дозволив звук прем’єри.",
               "Press play to enable sound for the premiere.",
+              "Натисни відтворення, щоб браузер дозволив звук прем’єри.",
             ]),
           );
       },
@@ -577,9 +577,9 @@ export function Room({
     try {
       let blob = render?.key === mixKey ? render.blob : null;
       if (!blob) {
-        setStatus(["Готуємо звук…", "Preparing audio…"]);
+        setStatus(["Preparing audio…", "Готуємо звук…"]);
         const mix = await mixedAudio(session, background, exportAbort.current.signal);
-        setStatus(["Збираємо відео…", "Rendering video…"]);
+        setStatus(["Rendering video…", "Збираємо відео…"]);
         blob = await renderVideo(session, mix, setExportProgress, exportAbort.current.signal,
           videoRef.current?.currentSrc);
         exportAbort.current.signal.throwIfAborted();
@@ -595,16 +595,16 @@ export function Room({
         }),
       );
       f.append("revision", String(session.take_revision));
-      setStatus(["Зберігаємо фінальне відео…", "Saving the final video…"]);
+      setStatus(["Saving the final video…", "Зберігаємо фінальне відео…"]);
       await api(`sessions/${id}/render`, f);
       setRender(null);
       await refresh();
-      setStatus(["Готово до прем’єри", "Ready for the premiere"]);
+      setStatus(["Ready for the premiere", "Готово до прем’єри"]);
     } catch (e) {
-      if ((e as Error).name === "AbortError") setStatus(["Експорт скасовано", "Export cancelled"]);
+      if ((e as Error).name === "AbortError") setStatus(["Export cancelled", "Експорт скасовано"]);
       else {
         setError((e as Error).message);
-        setStatus(["Експорт не завершено", "Export incomplete"]);
+        setStatus(["Export incomplete", "Експорт не завершено"]);
       }
     } finally {
       setExporting(false);
@@ -633,11 +633,11 @@ export function Room({
       <div>
         <Button variant="ghost" onClick={onExit}>
           <ArrowLeft />
-          {tr("Мої озвучення", "My dubs")}
+          {tr("My dubs", "Мої озвучення")}
         </Button>
         {error ? (
           <div className="empty-state">
-            <h3>{tr("Не вдалося відкрити кімнату", "Couldn't open the room")}</h3>
+            <h3>{tr("Couldn't open the room", "Не вдалося відкрити кімнату")}</h3>
             <p>{Array.isArray(error) ? tr(...error) : localizeError(error)}</p>
             <Button
               onClick={() =>
@@ -647,11 +647,11 @@ export function Room({
                 })
               }
             >
-              {tr("Повторити", "Try again")}
+              {tr("Try again", "Повторити")}
             </Button>
           </div>
         ) : (
-          <Busy text={tr("Відкриваємо твою кімнату…", "Opening your room…")} />
+          <Busy text={tr("Opening your room…", "Відкриваємо твою кімнату…")} />
         )}
       </div>
     );
@@ -695,16 +695,16 @@ export function Room({
       .filter((uid) => !session.members.some((m) => m.user_id === uid && m.publish_ok))
       .map(
         (uid) =>
-          session.members.find((m) => m.user_id === uid)?.name ?? tr("Колишній учасник", "Former member"),
+          session.members.find((m) => m.user_id === uid)?.name ?? tr("Former member", "Колишній учасник"),
       );
   const approvalLabel = nextLine
-    ? tr("Підтвердити й далі", "Approve & continue")
-    : tr("Підтвердити фінальний дубль", "Approve final take");
-  function count(n: number, uk: [string, string, string], en: [string, string]) {
+    ? tr("Approve & continue", "Підтвердити й далі")
+    : tr("Approve final take", "Підтвердити фінальний дубль");
+  function count(n: number, en: [string, string], uk: [string, string, string]) {
     const category = new Intl.PluralRules(locale).select(n);
-    return `${n} ${tr(uk[category === "one" ? 0 : category === "few" ? 1 : 2], en[n === 1 ? 0 : 1])}`;
+    return `${n} ${tr(en[n === 1 ? 0 : 1], uk[category === "one" ? 0 : category === "few" ? 1 : 2])}`;
   }
-  const countLines = (n: number) => count(n, ["репліка", "репліки", "реплік"], ["line", "lines"]);
+  const countLines = (n: number) => count(n, ["line", "lines"], ["репліка", "репліки", "реплік"]);
   return (
     <div
       className="room-page"
@@ -731,8 +731,8 @@ export function Room({
               !pending.length ||
               window.confirm(
                 tr(
-                  "Залишилися незбережені дублі. Вийти з кімнати?",
                   "Some takes haven't uploaded. Leave the room?",
+                  "Залишилися незбережені дублі. Вийти з кімнати?",
                 ),
               )
             )
@@ -741,28 +741,28 @@ export function Room({
           disabled={recording || exporting}
         >
           <ArrowLeft />
-          {tr("Мої озвучення", "My dubs")}
+          {tr("My dubs", "Мої озвучення")}
         </Button>
         <div className="room-steps">
-          <span className={session.phase === "lobby" ? "active" : ""}>{tr("01 Кімната", "01 Room")}</span>
+          <span className={session.phase === "lobby" ? "active" : ""}>{tr("01 Room", "01 Кімната")}</span>
           <ChevronRight size={14} />
-          <span className={session.phase === "studio" ? "active" : ""}>{tr("02 Студія", "02 Studio")}</span>
+          <span className={session.phase === "studio" ? "active" : ""}>{tr("02 Studio", "02 Студія")}</span>
           <ChevronRight size={14} />
           <span className={session.phase === "premiere" ? "active" : ""}>
-            {tr("03 Прем’єра", "03 Premiere")}
+            {tr("03 Premiere", "03 Прем’єра")}
           </span>
         </div>
         <span className={`connection ${connection ? "" : "offline"}`}>
-          {connection ? tr("Підключено", "Connected") : tr("Відновлюємо зв’язок…", "Reconnecting…")}
+          {connection ? tr("Connected", "Підключено") : tr("Reconnecting…", "Відновлюємо зв’язок…")}
         </span>
       </div>
       <div className="room-heading">
         <div>
           <div className="eyebrow">
             {session.phase === "lobby"
-              ? tr("ЗБИРАЄМО АКТОРСЬКИЙ СКЛАД", "ASSEMBLING THE CAST")
+              ? tr("ASSEMBLING THE CAST", "ЗБИРАЄМО АКТОРСЬКИЙ СКЛАД")
               : session.phase === "premiere"
-                ? tr("ВАШ МОМЕНТ НАСТАВ", "YOUR PREMIERE")
+                ? tr("YOUR PREMIERE", "ВАШ МОМЕНТ НАСТАВ")
                 : "DUB STUDIO"}
           </div>
           <h1>{scene.title}</h1>
@@ -770,22 +770,22 @@ export function Room({
             {time(scene.duration)} ·{" "}
             {count(
               scene.characters.length,
-              ["персонаж", "персонажі", "персонажів"],
               ["character", "characters"],
+              ["персонаж", "персонажі", "персонажів"],
             )}{" "}
-            · {countLines(scene.lines.length)} · {tr("версія", "version")} {scene.version}
+            · {countLines(scene.lines.length)} · {tr("version", "версія")} {scene.version}
           </p>
         </div>
         {host && (
           <Button variant="secondary" onClick={() => inviteFriends()} disabled={busy || !!session.locked}>
             <Copy />
             {session.locked
-              ? tr("Кімната закрита", "Room locked")
+              ? tr("Room locked", "Кімната закрита")
               : copyLabel
-                ? tr("Скопійовано", "Copied")
+                ? tr("Copied", "Скопійовано")
                 : inviteUrl
-                  ? tr("Копіювати запрошення", "Copy invite link")
-                  : tr("Запросити друзів", "Invite friends")}
+                  ? tr("Copy invite link", "Копіювати запрошення")
+                  : tr("Invite friends", "Запросити друзів")}
           </Button>
         )}
       </div>
@@ -793,17 +793,17 @@ export function Room({
         <div className="invite-strip">
           <Input
             readOnly
-            aria-label={tr("Посилання-запрошення", "Invitation link")}
+            aria-label={tr("Invitation link", "Посилання-запрошення")}
             value={inviteUrl}
             onFocus={(event) => event.target.select()}
           />
           <Button variant="secondary" disabled={busy} onClick={() => inviteFriends(true)}>
-            <RotateCcw /> {tr("Замінити посилання", "Replace link")}
+            <RotateCcw /> {tr("Replace link", "Замінити посилання")}
           </Button>
           <p>
             {tr(
-              "Нове запрошення замінює попереднє. Друзі мають мати доступ до цього сайту.",
               "This invitation replaces the previous one. Your friends need access to this site.",
+              "Нове запрошення замінює попереднє. Друзі мають мати доступ до цього сайту.",
             )}
           </p>
         </div>
@@ -812,7 +812,7 @@ export function Room({
         <div className="inline-error" role="alert">
           <AlertCircle size={18} />
           {Array.isArray(error) ? tr(...error) : localizeError(error)}
-          <button aria-label={tr("Закрити помилку", "Dismiss error")} onClick={() => setError("")}>
+          <button aria-label={tr("Dismiss error", "Закрити помилку")} onClick={() => setError("")}>
             ×
           </button>
         </div>
@@ -832,16 +832,16 @@ export function Room({
           )}
           {pending.length > 0 && !saving && (
             <div className="pending-warning">
-              <b>{tr(`Незбережені дублі · ${pending.length}`, `Pending takes · ${pending.length}`)}</b>
+              <b>{tr(`Pending takes · ${pending.length}`, `Незбережені дублі · ${pending.length}`)}</b>
               {session.phase === "studio" ? (
                 <Button variant="secondary" disabled={busy} onClick={() => run(() => uploadBatch(pending))}>
-                  {tr("Повторити збереження", "Retry saving")}
+                  {tr("Retry saving", "Повторити збереження")}
                 </Button>
               ) : (
                 <p>
                   {tr(
-                    "Щоб повторити збереження, поверніться до студії.",
                     "Return to the studio to retry uploading.",
+                    "Щоб повторити збереження, поверніться до студії.",
                   )}
                 </p>
               )}
@@ -857,20 +857,20 @@ export function Room({
                     }
                   >
                     <Download />
-                    {tr("Резервна копія · репліка", "Backup · line")}{" "}
+                    {tr("Backup · line", "Резервна копія · репліка")}{" "}
                     {scene.lines.findIndex((l) => l.id === take.lineId) + 1}
                   </Button>
                   <Button
                     variant="ghost"
                     size="icon"
                     disabled={busy}
-                    aria-label={tr("Видалити локальну копію", "Delete local backup")}
+                    aria-label={tr("Delete local backup", "Видалити локальну копію")}
                     onClick={() => {
                       if (
                         !window.confirm(
                           tr(
-                            "Видалити цей незбережений дубль із пристрою?",
                             "Delete this unsaved take from this device?",
+                            "Видалити цей незбережений дубль із пристрою?",
                           ),
                         )
                       )
@@ -878,7 +878,7 @@ export function Room({
                       void run(async () => {
                         await pendingDelete(take.id);
                         setPending((items) => items.filter((t) => t.id !== take.id));
-                        setStatus(["Резервну копію видалено", "Backup deleted"]);
+                        setStatus(["Backup deleted", "Резервну копію видалено"]);
                       });
                     }}
                   >
@@ -896,20 +896,20 @@ export function Room({
                 <img src={scene.image || "/favicon.svg"} alt="" />
                 <div>
                   <span className="pill">{label(scene.genre)}</span>
-                  <h2>{tr("Ця історія чекає на ваші голоси", "Lend your voices to this story")}</h2>
+                  <h2>{tr("Lend your voices to this story", "Ця історія чекає на ваші голоси")}</h2>
                   <p>
                     {tr(
-                      "Перевірте мікрофони, оберіть ролі та позначте готовність.",
                       "Check your microphones, choose your roles, and mark yourselves ready.",
+                      "Перевірте мікрофони, оберіть ролі та позначте готовність.",
                     )}
                   </p>
                 </div>
               </div>
               <div className="panel">
                 <div className="panel-title">
-                  <h3>{tr("Хто кого озвучує?", "Who's voicing whom?")}</h3>
+                  <h3>{tr("Who's voicing whom?", "Хто кого озвучує?")}</h3>
                   <span className="count">
-                    {tr("Баланс часу", "Speaking time balance")}{" "}
+                    {tr("Speaking time balance", "Баланс часу")}{" "}
                     {balance(
                       scene,
                       session.assignments,
@@ -935,12 +935,12 @@ export function Room({
                           <b>{c.name}</b>
                           <small>
                             {countLines(w.lines)} ·{" "}
-                            {count(w.words, ["слово", "слова", "слів"], ["word", "words"])} ·{" "}
-                            {w.seconds.toFixed(1)} {tr("с", "s")}
+                            {count(w.words, ["word", "words"], ["слово", "слова", "слів"])} ·{" "}
+                            {w.seconds.toFixed(1)} {tr("s", "с")}
                           </small>
                         </div>
                         <SelectField
-                          label={tr(`Роль ${c.name}`, `Role for ${c.name}`)}
+                          label={tr(`Role for ${c.name}`, `Роль ${c.name}`)}
                           value={
                             values.size === 1 && values.values().next().value
                               ? values.values().next().value!
@@ -952,8 +952,8 @@ export function Room({
                               value: "unassigned",
                               label:
                                 values.size > 1
-                                  ? tr("Розподілено по репліках", "Assigned by line")
-                                  : tr("Обрати актора", "Choose an actor"),
+                                  ? tr("Assigned by line", "Розподілено по репліках")
+                                  : tr("Choose an actor", "Обрати актора"),
                             },
                             ...session.members.map((m) => ({
                               value: m.user_id,
@@ -979,57 +979,57 @@ export function Room({
                   <div className="button-row role-actions">
                     <Button variant="secondary" onClick={() => control("shuffle")} disabled={working}>
                       <Shuffle />
-                      {tr("Випадково й порівну", "Assign balanced roles")}
+                      {tr("Assign balanced roles", "Випадково й порівну")}
                     </Button>
                     <Button
                       variant="ghost"
                       onClick={() => control("shuffle", { phrases: true })}
                       disabled={working}
                     >
-                      {tr("Випадкові репліки", "Shuffle lines")}
+                      {tr("Shuffle lines", "Випадкові репліки")}
                     </Button>
                   </div>
                 )}
               </div>
               <div className="panel">
                 <div className="panel-title">
-                  <h3>{tr("Як граємо?", "Recording mode")}</h3>
+                  <h3>{tr("Recording mode", "Як граємо?")}</h3>
                 </div>
                 <div className="mode-grid">
                   {[
                     {
                       id: "studio",
-                      name: tr("Студія", "Studio"),
+                      name: tr("Studio", "Студія"),
                       text: tr(
-                        "Записуйте репліки й обирайте найкращі дублі.",
                         "Record each line and choose your best takes.",
+                        "Записуйте репліки й обирайте найкращі дублі.",
                       ),
                       icon: Mic2,
                     },
                     {
                       id: "improv",
-                      name: tr("Імпровізація", "Improv"),
+                      name: tr("Improv", "Імпровізація"),
                       text: tr(
-                        "Персонажі й таймінги є. Слова вигадуйте самі.",
                         "Follow your character's cues and make up your own lines.",
+                        "Персонажі й таймінги є. Слова вигадуйте самі.",
                       ),
                       icon: Shuffle,
                     },
                     {
                       id: "live",
-                      name: tr("Наживо", "Live"),
+                      name: tr("Live", "Наживо"),
                       text: tr(
-                        "Один прохід без пауз. Репліки записуються разом.",
                         "Record everyone's lines together in one continuous take.",
+                        "Один прохід без пауз. Репліки записуються разом.",
                       ),
                       icon: Radio,
                     },
                     {
                       id: "blind",
-                      name: tr("Наосліп", "Blind read"),
+                      name: tr("Blind read", "Наосліп"),
                       text: tr(
-                        "Наживо, а текст з’являється в останню мить.",
                         "Record live and see each line just as it's due.",
+                        "Наживо, а текст з’являється в останню мить.",
                       ),
                       icon: Play,
                     },
@@ -1064,21 +1064,21 @@ export function Room({
                     />
                     <span>
                       {me?.ready && stream
-                        ? tr("Я готовий до запису", "I'm ready to record")
-                        : tr("Мікрофон перевірено, я готовий", "Microphone checked, I'm ready")}
+                        ? tr("I'm ready to record", "Я готовий до запису")
+                        : tr("Microphone checked, I'm ready", "Мікрофон перевірено, я готовий")}
                     </span>
                   </label>
                   <p className="hint" role="status">
                     {!isAssigned
                       ? tr(
-                          "Спершу ведучий має розподілити всі репліки.",
                           "The host needs to assign all lines first.",
+                          "Спершу ведучий має розподілити всі репліки.",
                         )
                       : !stream
-                        ? tr("Увімкни мікрофон, щоб почати.", "Enable your microphone to start.")
+                        ? tr("Enable your microphone to start.", "Увімкни мікрофон, щоб почати.")
                         : tr(
-                            `Готові до запису · ${readyCount}/${session.members.length}`,
                             `Ready to record · ${readyCount}/${session.members.length}`,
+                            `Готові до запису · ${readyCount}/${session.members.length}`,
                           )}
                   </p>
                 </div>
@@ -1088,10 +1088,10 @@ export function Room({
                     onClick={() => control("start")}
                   >
                     <Play />
-                    {tr("Почати озвучення", "Start dubbing")}
+                    {tr("Start dubbing", "Почати озвучення")}
                   </Button>
                 ) : (
-                  <span className="muted">{tr("Чекаємо на ведучого", "Waiting for the host")}</span>
+                  <span className="muted">{tr("Waiting for the host", "Чекаємо на ведучого")}</span>
                 )}
               </div>
             </>
@@ -1101,34 +1101,34 @@ export function Room({
                 <span className="pill">
                   <Mic2 size={14} />
                   {session.mode === "blind"
-                    ? tr("НАОСЛІП", "BLIND READ")
+                    ? tr("BLIND READ", "НАОСЛІП")
                     : live
-                      ? tr("НАЖИВО", "LIVE")
+                      ? tr("LIVE", "НАЖИВО")
                       : session.mode === "improv"
-                        ? tr("ІМПРОВІЗАЦІЯ", "IMPROV")
-                        : tr("СТУДІЯ", "STUDIO")}
+                        ? tr("IMPROV", "ІМПРОВІЗАЦІЯ")
+                        : tr("STUDIO", "СТУДІЯ")}
                 </span>
                 <span className="muted studio-completion" aria-live="polite">
                   {tr(
-                    `Підтверджено · ${approved} / ${scene.lines.length}`,
                     `${approved} / ${scene.lines.length} ${scene.lines.length === 1 ? "line" : "lines"} approved`,
+                    `Підтверджено · ${approved} / ${scene.lines.length}`,
                   )}
                   <Progress
-                    aria-label={tr("Підтверджені репліки", "Approved lines")}
+                    aria-label={tr("Approved lines", "Підтверджені репліки")}
                     value={(100 * approved) / scene.lines.length}
                   />
                 </span>
                 {host && (
                   <Button variant="ghost" onClick={() => control("lobby")} disabled={busy}>
-                    {tr("До ролей", "Back to roles")}
+                    {tr("Back to roles", "До ролей")}
                   </Button>
                 )}
               </div>
               {live && !recording && (
                 <p className="hint">
                   {tr(
-                    "Коли ведучий почне прохід, після відліку мікрофон запише сцену. Збережуться лише призначені тобі репліки.",
                     "When the host starts a run, your microphone will record after the countdown. Only your assigned lines are saved.",
+                    "Коли ведучий почне прохід, після відліку мікрофон запише сцену. Збережуться лише призначені тобі репліки.",
                   )}
                 </p>
               )}
@@ -1146,22 +1146,22 @@ export function Room({
                         <span style={{ color: cueCharacter?.color }}>
                           {cueCharacter?.name}
                           {session.assignments[cue.id] === user.id
-                            ? tr(" · твоя репліка", " · your line")
+                            ? tr(" · your line", " · твоя репліка")
                             : ""}
                         </span>
                         <p>
                           {session.mode === "improv"
-                            ? tr("Твоя уява. Твої слова.", "Improvise your line.")
+                            ? tr("Improvise your line.", "Твоя уява. Твої слова.")
                             : session.mode === "blind" && (!capturing || currentTime < cue.start)
                               ? tr(
-                                  "Репліка з’явиться під час запису",
                                   "Your line will appear during recording",
+                                  "Репліка з’явиться під час запису",
                                 )
                               : cue.text}
                         </p>
                       </>
                     ) : recording ? (
-                      <p>{tr("Наступна репліка вже скоро…", "Next line coming up…")}</p>
+                      <p>{tr("Next line coming up…", "Наступна репліка вже скоро…")}</p>
                     ) : null}
                   </div>
                   {countdown !== null && (
@@ -1176,7 +1176,7 @@ export function Room({
                       {((1 - recordProgress) * (live ? scene.duration : line.end - line.start)).toFixed(
                         1,
                       )}{" "}
-                      {tr("с", "s")}
+                      {tr("s", "с")}
                     </div>
                   )}
                 </SceneVideo>
@@ -1188,27 +1188,27 @@ export function Room({
                       {character.name}
                     </span>
                     <span className="muted">
-                      {tr("Репліка", "Line")} {scene.lines.indexOf(line) + 1} · {time(line.start)} —{" "}
-                      {time(line.end)} · {(line.end - line.start).toFixed(1)} {tr("с", "s")}
+                      {tr("Line", "Репліка")} {scene.lines.indexOf(line) + 1} · {time(line.start)} —{" "}
+                      {time(line.end)} · {(line.end - line.start).toFixed(1)} {tr("s", "с")}
                     </span>
                   </div>
                   <span className="save-status" role="status">
                     {pending.length && !recording
-                      ? tr("Очікуємо на збереження", "Pending upload")
+                      ? tr("Pending upload", "Очікуємо на збереження")
                       : tr(...status)}
                   </span>
                 </div>
                 {saving ? (
-                  <Busy text={tr("Зберігаємо дублі…", "Saving takes…")} />
+                  <Busy text={tr("Saving takes…", "Зберігаємо дублі…")} />
                 ) : recording ? (
                   <>
                     <Progress
-                      aria-label={tr("Тривалість запису", "Recording progress")}
+                      aria-label={tr("Recording progress", "Тривалість запису")}
                       value={recordProgress * 100}
                     />
                     <Button variant="destructive" onClick={() => abort.current?.abort()}>
                       <Square />
-                      {tr("Скасувати запис", "Cancel recording")}
+                      {tr("Cancel recording", "Скасувати запис")}
                     </Button>
                   </>
                 ) : (
@@ -1216,7 +1216,7 @@ export function Room({
                     <Button
                       variant="ghost"
                       size="icon"
-                      aria-label={tr("Попередня репліка", "Previous line")}
+                      aria-label={tr("Previous line", "Попередня репліка")}
                       disabled={busy || index <= 0}
                       onClick={() => selectLine(visibleLines[index - 1])}
                     >
@@ -1226,7 +1226,7 @@ export function Room({
                       {!live && (
                         <Button variant="secondary" disabled={busy} onClick={() => rehearse(line)}>
                           {rehearsing ? <Square /> : <Play />}
-                          {rehearsing ? tr("Зупинити", "Stop") : tr("Репетиція", "Rehearse")}
+                          {rehearsing ? tr("Stop", "Зупинити") : tr("Rehearse", "Репетиція")}
                         </Button>
                       )}
                       {live ? (
@@ -1236,8 +1236,8 @@ export function Room({
                         >
                           <Radio />
                           {host
-                            ? tr("Запустити спільний запис", "Start group recording")
-                            : tr("Чекаємо на ведучого", "Waiting for host")}
+                            ? tr("Start group recording", "Запустити спільний запис")
+                            : tr("Waiting for host", "Чекаємо на ведучого")}
                         </Button>
                       ) : (
                         <Button
@@ -1247,17 +1247,17 @@ export function Room({
                         >
                           <Mic2 />
                           {!myLine
-                            ? tr("Репліка іншого актора", "Another actor's line")
+                            ? tr("Another actor's line", "Репліка іншого актора")
                             : lineTakes.length
-                              ? tr("Ще один дубль", "Record another take")
-                              : tr("Записати репліку", "Record line")}
+                              ? tr("Record another take", "Ще один дубль")
+                              : tr("Record line", "Записати репліку")}
                         </Button>
                       )}
                     </div>
                     <Button
                       variant="ghost"
                       size="icon"
-                      aria-label={tr("Наступна репліка", "Next line")}
+                      aria-label={tr("Next line", "Наступна репліка")}
                       disabled={busy || index < 0 || index === visibleLines.length - 1}
                       onClick={() => selectLine(visibleLines[index + 1])}
                     >
@@ -1268,8 +1268,8 @@ export function Room({
                 {!stream && (
                   <p className="hint">
                     {tr(
-                      "Увімкни мікрофон у блоці перевірки, щоб почати запис.",
                       "Enable your microphone in the microphone check to start recording.",
+                      "Увімкни мікрофон у блоці перевірки, щоб почати запис.",
                     )}
                   </p>
                 )}
@@ -1280,16 +1280,16 @@ export function Room({
                       className={`take-row ${lineState?.take_id === take.id ? "selected" : ""}`}
                     >
                       <span>
-                        {tr("Дубль", "Take")} {i + 1}
+                        {tr("Take", "Дубль")} {i + 1}
                       </span>
                       <audio
-                        aria-label={tr(`Прослухати дубль ${i + 1}`, `Listen to take ${i + 1}`)}
+                        aria-label={tr(`Listen to take ${i + 1}`, `Прослухати дубль ${i + 1}`)}
                         controls
                         preload="none"
                         src={`/api/media/${take.media_id}`}
                       />
                       <span className="muted">
-                        {take.duration.toFixed(1)} {tr("с", "s")}
+                        {take.duration.toFixed(1)} {tr("s", "с")}
                       </span>
                       <Button
                         size="icon"
@@ -1300,7 +1300,7 @@ export function Room({
                           (lineState?.take_id === take.id && lineState.status !== "retake")
                         }
                         aria-pressed={lineState?.take_id === take.id}
-                        aria-label={tr(`Обрати дубль ${i + 1}`, `Select take ${i + 1}`)}
+                        aria-label={tr(`Select take ${i + 1}`, `Обрати дубль ${i + 1}`)}
                         onClick={() =>
                           run(async () => {
                             await api(`sessions/${id}/line`, {
@@ -1337,7 +1337,7 @@ export function Room({
                     >
                       <Check />
                       {lineState.status === "approved"
-                        ? tr("Фінальний дубль підтверджено", "Final take approved")
+                        ? tr("Final take approved", "Фінальний дубль підтверджено")
                         : approvalLabel}
                     </Button>
                     <Button
@@ -1355,8 +1355,8 @@ export function Room({
                     >
                       <RotateCcw />
                       {lineState.status === "retake"
-                        ? tr("Потрібен новий дубль", "Retake needed")
-                        : tr("Перезаписати пізніше", "Record again later")}
+                        ? tr("Retake needed", "Потрібен новий дубль")
+                        : tr("Record again later", "Перезаписати пізніше")}
                     </Button>
                   </div>
                 )}
@@ -1364,7 +1364,7 @@ export function Room({
               <div className="studio-lower">
                 <div className="panel line-list-panel">
                   <div className="panel-title">
-                    <h3>{tr("Сценарій", "Script")}</h3>
+                    <h3>{tr("Script", "Сценарій")}</h3>
                     <label className="check-label">
                       <Checkbox
                         checked={onlyMine && myLines.length > 0}
@@ -1374,7 +1374,7 @@ export function Room({
                           if (v === true && !myLine) selectLine(myLines[0]);
                         }}
                       />
-                      <span>{tr("Тільки мої", "My lines only")}</span>
+                      <span>{tr("My lines only", "Тільки мої")}</span>
                     </label>
                   </div>
                   <div className="line-list">
@@ -1405,13 +1405,13 @@ export function Room({
                                 <span className="script-actor">
                                   {" · "}
                                   {session.members.find((m) => m.user_id === session.assignments[l.id])
-                                    ?.name || tr("Без актора", "Unassigned")}
+                                    ?.name || tr("Unassigned", "Без актора")}
                                 </span>
                               )}
                             </b>
                             <small>
                               {session.mode === "improv" || session.mode === "blind"
-                                ? tr("Репліка прихована", "Line hidden")
+                                ? tr("Line hidden", "Репліка прихована")
                                 : l.text}
                             </small>
                           </span>
@@ -1424,36 +1424,36 @@ export function Room({
               </div>
               <div className="panel export-panel" ref={finalRef}>
                 <div>
-                  <h3>{tr("Збираємо вашу історію", "Final video")}</h3>
+                  <h3>{tr("Final video", "Збираємо вашу історію")}</h3>
                   <p>
                     {complete
                       ? host
                         ? tr(
-                            "Усі дублі підтверджено. Прослухай мікс або створи відео.",
                             "All takes approved. Preview the mix or create your video.",
+                            "Усі дублі підтверджено. Прослухай мікс або створи відео.",
                           )
                         : tr(
-                            "Усі дублі підтверджено. Ведучий може створити відео.",
                             "All takes approved. The host can create the video.",
+                            "Усі дублі підтверджено. Ведучий може створити відео.",
                           )
                       : tr(
-                          `Залишилося підтвердити · ${scene.lines.length - approved}`,
                           `Lines left to approve · ${scene.lines.length - approved}`,
+                          `Залишилося підтвердити · ${scene.lines.length - approved}`,
                         )}
                   </p>
                 </div>
                 {mixing ? (
                   <div className="button-row" role="status">
                     <LoaderCircle className="spin" size={16} />
-                    {tr("Готуємо звук…", "Preparing audio…")}
+                    {tr("Preparing audio…", "Готуємо звук…")}
                     <Button variant="ghost" onClick={() => exportAbort.current?.abort()}>
-                      {tr("Скасувати", "Cancel")}
+                      {tr("Cancel", "Скасувати")}
                     </Button>
                   </div>
                 ) : exporting ? (
                   <div className="export-progress">
                     <Progress
-                      aria-label={tr("Створення відео", "Rendering video")}
+                      aria-label={tr("Rendering video", "Створення відео")}
                       value={exportProgress * 100}
                     />
                     <span role="status">
@@ -1461,13 +1461,13 @@ export function Room({
                     </span>
                     {!uploadingVideo && (
                       <Button variant="ghost" onClick={() => exportAbort.current?.abort()}>
-                        {tr("Скасувати", "Cancel")}
+                        {tr("Cancel", "Скасувати")}
                       </Button>
                     )}
                     <p>
                       {tr(
-                        "Залишай вкладку відкритою й активною до завершення.",
                         "Keep this tab visible until the export finishes.",
+                        "Залишай вкладку відкритою й активною до завершення.",
                       )}
                     </p>
                   </div>
@@ -1479,7 +1479,7 @@ export function Room({
                       onClick={() => prepareAudio(false)}
                     >
                       <Volume2 />
-                      {tr("Прослухати мікс", "Preview mix")}
+                      {tr("Preview mix", "Прослухати мікс")}
                     </Button>
                     <Button
                       variant="secondary"
@@ -1493,8 +1493,8 @@ export function Room({
                       <Button disabled={!complete || busy} onClick={exportVideo}>
                         <Clapperboard />
                         {exportBlob
-                          ? tr("Повторити завантаження", "Retry upload")
-                          : tr("Створити відео", "Create video")}
+                          ? tr("Retry upload", "Повторити завантаження")
+                          : tr("Create video", "Створити відео")}
                       </Button>
                     )}
                   </div>
@@ -1504,23 +1504,23 @@ export function Room({
                     <audio
                       controls
                       src={preview.url}
-                      aria-label={tr("Мікс вибраних дублів", "Selected takes mix")}
+                      aria-label={tr("Selected takes mix", "Мікс вибраних дублів")}
                     />
                     <p>
                       {tr(
-                        "У міксі звучать вибрані зірочкою дублі. Незаписані репліки пропущено.",
                         "The mix includes starred takes. Unrecorded lines are silent.",
+                        "У міксі звучать вибрані зірочкою дублі. Незаписані репліки пропущено.",
                       )}
                     </p>
                   </div>
                 )}
                 <details>
-                  <summary>{tr("Налаштування експорту", "Export settings")}</summary>
+                  <summary>{tr("Export settings", "Налаштування експорту")}</summary>
                   {scene.background && (
                     <label className="field">
-                      {tr("Гучність фону:", "Background volume:")} {Math.round(background * 100)}%
+                      {tr("Background volume:", "Гучність фону:")} {Math.round(background * 100)}%
                       <Slider
-                        aria-label={tr("Гучність фону", "Background volume")}
+                        aria-label={tr("Background volume", "Гучність фону")}
                         disabled={busy}
                         value={[background]}
                         onValueChange={([v]) => setBackground(v)}
@@ -1533,12 +1533,12 @@ export function Room({
                   <p className="hint">
                     {scene.background
                       ? tr(
-                          "У відео звучатимуть твої дублі та фонова доріжка сцени.",
                           "The video will include your takes and the scene's background track.",
+                          "У відео звучатимуть твої дублі та фонова доріжка сцени.",
                         )
                       : tr(
-                          "У цій сцені немає фонової доріжки. У відео звучатимуть лише записані дублі.",
                           "This scene has no background track. The video will include only the recorded takes.",
+                          "У цій сцені немає фонової доріжки. У відео звучатимуть лише записані дублі.",
                         )}
                   </p>
                 </details>
@@ -1549,7 +1549,7 @@ export function Room({
                       download(exportBlob, `dubroom.${exportBlob.type.includes("mp4") ? "mp4" : "webm"}`)
                     }
                   >
-                    {tr("Завантажити локальний результат", "Download local video")}
+                    {tr("Download local video", "Завантажити локальний результат")}
                   </Button>
                 )}
               </div>
@@ -1559,14 +1559,14 @@ export function Room({
               <div className="premiere-heading">
                 <span className="pill lime">
                   <Sparkle />
-                  {tr("ЦЕ ВАША РОБОТА", "YOUR FINISHED DUB")}
+                  {tr("YOUR FINISHED DUB", "ЦЕ ВАША РОБОТА")}
                 </span>
                 <h2>
-                  {tr("Ті самі кадри.", "Same footage.")}
+                  {tr("Same footage.", "Ті самі кадри.")}
                   <br />
-                  <span>{tr("Зовсім інша історія.", "A different story.")}</span>
+                  <span>{tr("A different story.", "Зовсім інша історія.")}</span>
                 </h2>
-                <p>{tr("Ви щойно дали цій сцені новий голос.", "You've given this scene a new voice.")}</p>
+                <p>{tr("You've given this scene a new voice.", "Ви щойно дали цій сцені новий голос.")}</p>
               </div>
               <video
                 className="premiere-video"
@@ -1575,8 +1575,8 @@ export function Room({
                 aria-label={scene.title}
                 onError={() =>
                   setError([
-                    "Відео не відтворюється. Завантаж файл, щоб відкрити його в іншому програвачі.",
                     "Can't play this video here. Download it to watch in another player.",
+                    "Відео не відтворюється. Завантаж файл, щоб відкрити його в іншому програвачі.",
                   ])
                 }
                 controls
@@ -1587,7 +1587,7 @@ export function Room({
                 {["😂", "🔥", "👏", "❤️", "💀"].map((emoji) => (
                   <button
                     key={emoji}
-                    aria-label={tr(`Реакція ${emoji}`, `React with ${emoji}`)}
+                    aria-label={tr(`React with ${emoji}`, `Реакція ${emoji}`)}
                     onClick={() =>
                       run(async () => {
                         await api(`sessions/${id}/chat`, { text: emoji });
@@ -1600,7 +1600,7 @@ export function Room({
                 {host && (
                   <Button variant="secondary" onClick={() => control("play")} disabled={working}>
                     <Play />
-                    {tr("Дивитися разом", "Watch together")}
+                    {tr("Watch together", "Дивитися разом")}
                   </Button>
                 )}
               </div>
@@ -1609,20 +1609,20 @@ export function Room({
                   <strong>
                     {approved}/{scene.lines.length}
                   </strong>
-                  <span>{tr("Реплік завершено", "Lines completed")}</span>
+                  <span>{tr("Lines completed", "Реплік завершено")}</span>
                 </div>
                 <div>
                   <strong>{contributors.size}</strong>
                   <span>
                     {tr(
-                      "Голосів у відео",
                       contributors.size === 1 ? "Voice in the video" : "Voices in the video",
+                      "Голосів у відео",
                     )}
                   </span>
                 </div>
                 <div>
                   <strong>{session.takes.length}</strong>
-                  <span>{tr("Записаних дублів", "Recorded takes")}</span>
+                  <span>{tr("Recorded takes", "Записаних дублів")}</span>
                 </div>
               </div>
               <div className="premiere-actions">
@@ -1631,7 +1631,7 @@ export function Room({
                     run(async () => {
                       const r = await fetch(`/api/media/${session.render_id}`);
                       if (!r.ok)
-                        throw new Error(tr("Не вдалося завантажити файл.", "Couldn't download the file."));
+                        throw new Error(tr("Couldn't download the file.", "Не вдалося завантажити файл."));
                       const blob = await r.blob();
                       download(blob, `dubroom.${blob.type.includes("mp4") ? "mp4" : "webm"}`);
                     })
@@ -1639,7 +1639,7 @@ export function Room({
                   disabled={working}
                 >
                   <Download />
-                  {tr("Завантажити відео", "Download video")}
+                  {tr("Download video", "Завантажити відео")}
                 </Button>
                 {host && (
                   <Button
@@ -1651,16 +1651,16 @@ export function Room({
                       setPublishOpen(true);
                     }}
                   >
-                    {tr("Зберегти й поділитися", "Save and share")}
+                    {tr("Save and share", "Зберегти й поділитися")}
                   </Button>
                 )}
                 <Button variant="ghost" onClick={() => onRematch(scene)}>
                   <Shuffle />
-                  {tr("Озвучити ще раз", "Dub again")}
+                  {tr("Dub again", "Озвучити ще раз")}
                 </Button>
                 {host && (
                   <Button variant="ghost" disabled={busy} onClick={() => control("lobby")}>
-                    {tr("Змінити дублі", "Change takes")}
+                    {tr("Change takes", "Змінити дублі")}
                   </Button>
                 )}
               </div>
@@ -1671,7 +1671,7 @@ export function Room({
           <div className="panel participants">
             <div className="panel-title">
               <h3>
-                {tr("У кімнаті", "In the room")} <span className="count">{session.members.length}/8</span>
+                {tr("In the room", "У кімнаті")} <span className="count">{session.members.length}/8</span>
               </h3>
               {host && (
                 <Button
@@ -1679,8 +1679,8 @@ export function Room({
                   size="icon"
                   aria-label={
                     session.locked
-                      ? tr("Відкрити кімнату", "Unlock room")
-                      : tr("Закрити кімнату", "Lock room")
+                      ? tr("Unlock room", "Відкрити кімнату")
+                      : tr("Lock room", "Закрити кімнату")
                   }
                   disabled={busy}
                   onClick={() => control("lock", { locked: !session.locked })}
@@ -1697,12 +1697,12 @@ export function Room({
                   <div>
                     <b>
                       {m.name}
-                      {m.user_id === user.id ? tr(" (ти)", " (you)") : ""}
+                      {m.user_id === user.id ? tr(" (you)", " (ти)") : ""}
                       {m.user_id === session.host_id && <Crown size={13} />}
                     </b>
                     <small>
-                      {countLines(w.lines)} · {Math.round(w.seconds)} {tr("с", "s")}
-                      {m.last_seen < session.server_now - 45000 ? tr(" · офлайн", " · offline") : ""}
+                      {countLines(w.lines)} · {Math.round(w.seconds)} {tr("s", "с")}
+                      {m.last_seen < session.server_now - 45000 ? tr(" · offline", " · офлайн") : ""}
                     </small>
                   </div>
                   {m.ready ? (
@@ -1714,14 +1714,14 @@ export function Room({
                     <Button
                       variant="ghost"
                       size="icon"
-                      aria-label={tr(`Вилучити ${m.name}`, `Remove ${m.name}`)}
+                      aria-label={tr(`Remove ${m.name}`, `Вилучити ${m.name}`)}
                       disabled={busy}
                       onClick={() => {
                         if (
                           window.confirm(
                             tr(
-                              `Вилучити ${m.name} з кімнати? Поточне запрошення втратить чинність.`,
                               `Remove ${m.name} from the room? The current invitation will expire.`,
+                              `Вилучити ${m.name} з кімнати? Поточне запрошення втратить чинність.`,
                             ),
                           )
                         )
@@ -1748,34 +1748,34 @@ export function Room({
               />
               <span>
                 {tr(
-                  "Дозволяю публікацію мого голосу в цьому озвученні",
                   "I allow my voice to be published in this dub",
+                  "Дозволяю публікацію мого голосу в цьому озвученні",
                 )}
               </span>
             </label>
             <p className="consent-note">
               {tr(
-                "Якщо відкличеш згоду, спільні відео з цієї кімнати з твоїм голосом стануть приватними.",
                 "Withdrawing consent makes shared dubs from this room that include your voice private.",
+                "Якщо відкличеш згоду, спільні відео з цієї кімнати з твоїм голосом стануть приватними.",
               )}
             </p>
           </div>
           <div className="panel chat-panel">
             <div className="panel-title">
-              <h3>{tr("Розмова за лаштунками", "Backstage chat")}</h3>
+              <h3>{tr("Backstage chat", "Розмова за лаштунками")}</h3>
               <Users size={17} />
             </div>
             <div
               className="chat-messages"
               ref={chatRef}
               role="log"
-              aria-label={tr("Розмова за лаштунками", "Backstage chat")}
+              aria-label={tr("Backstage chat", "Розмова за лаштунками")}
             >
               {!session.messages.length && (
                 <p className="chat-empty">
-                  {tr("Тут поки тихо.", "No messages yet.")}
+                  {tr("No messages yet.", "Тут поки тихо.")}
                   <br />
-                  {tr("Скажи команді «привіт» 👋", "Say hello to the team 👋")}
+                  {tr("Say hello to the team 👋", "Скажи команді «привіт» 👋")}
                 </p>
               )}
               {session.messages.map((m) => (
@@ -1799,8 +1799,8 @@ export function Room({
               }}
             >
               <Input
-                aria-label={tr("Повідомлення у чат", "Chat message")}
-                placeholder={tr("Напиши щось…", "Write a message…")}
+                aria-label={tr("Chat message", "Повідомлення у чат")}
+                placeholder={tr("Write a message…", "Напиши щось…")}
                 value={message}
                 maxLength={1000}
                 onChange={(e) => setMessage(e.target.value)}
@@ -1809,7 +1809,7 @@ export function Room({
                 size="icon"
                 type="submit"
                 disabled={!message.trim() || working}
-                aria-label={tr("Надіслати повідомлення", "Send message")}
+                aria-label={tr("Send message", "Надіслати повідомлення")}
               >
                 <Send />
               </Button>
@@ -1818,8 +1818,8 @@ export function Room({
           <p className="room-footnote">
             <ShieldCheck size={15} />
             {tr(
-              "Приватна кімната. Записи доступні лише учасникам до публікації.",
               "Private room. Only participants can access recordings before publication.",
+              "Приватна кімната. Записи доступні лише учасникам до публікації.",
             )}
           </p>
         </aside>
@@ -1835,16 +1835,16 @@ export function Room({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{tr("Твоя робота готова до світу", "Share your dub")}</DialogTitle>
+            <DialogTitle>{tr("Share your dub", "Твоя робота готова до світу")}</DialogTitle>
             <DialogDescription>
               {tr(
-                "Збережи озвучення в профілі та обери, хто зможе його побачити.",
                 "Save your dub to your profile and choose who can see it.",
+                "Збережи озвучення в профілі та обери, хто зможе його побачити.",
               )}
             </DialogDescription>
           </DialogHeader>
           <label className="field">
-            {tr("Назва", "Title")}
+            {tr("Title", "Назва")}
             <Input
               value={publishTitle}
               onChange={(e) => setPublishTitle(e.target.value)}
@@ -1853,20 +1853,20 @@ export function Room({
             />
           </label>
           <label className="field">
-            {tr("Видимість", "Visibility")}
+            {tr("Visibility", "Видимість")}
             <SelectField
-              label={tr("Видимість озвучення", "Dub visibility")}
+              label={tr("Dub visibility", "Видимість озвучення")}
               value={visibility}
               onChange={setVisibility}
               options={[
-                { value: "private", label: tr("Тільки я", "Only me") },
-                { value: "unlisted", label: tr("За посиланням", "Anyone with the link") },
-                { value: "public", label: tr("У спільноті", "Community") },
+                { value: "private", label: tr("Only me", "Тільки я") },
+                { value: "unlisted", label: tr("Anyone with the link", "За посиланням") },
+                { value: "public", label: tr("Community", "У спільноті") },
               ]}
             />
           </label>
           {publishTitle.trim().length < 2 && (
-            <p className="hint">{tr("Введи щонайменше два символи.", "Enter at least two characters.")}</p>
+            <p className="hint">{tr("Enter at least two characters.", "Введи щонайменше два символи.")}</p>
           )}
           {visibility !== "private" && contributors.has(user.id) && !me?.publish_ok && (
             <label className="check-label">
@@ -1880,16 +1880,16 @@ export function Room({
                 }
               />
               {tr(
-                "Дозволяю публікацію мого голосу в цьому озвученні",
                 "I allow my voice to be published in this dub",
+                "Дозволяю публікацію мого голосу в цьому озвученні",
               )}
             </label>
           )}
           {visibility !== "private" && missingConsent.length > 0 && (
             <p className="inline-error" role="status">
               {tr(
-                "Ще потрібна згода на публікацію голосу в кімнаті",
                 "Voice consent is still needed in the room",
+                "Ще потрібна згода на публікацію голосу в кімнаті",
               )}{" "}
               · {missingConsent.join(", ")}
             </p>
@@ -1916,7 +1916,7 @@ export function Room({
               })
             }
           >
-            {tr("Зберегти озвучення", "Save dub")}
+            {tr("Save dub", "Зберегти озвучення")}
           </Button>
         </DialogContent>
       </Dialog>

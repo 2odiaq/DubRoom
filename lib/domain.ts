@@ -1,3 +1,4 @@
+import { formatLabel } from "./language";
 import { z } from "zod";
 import type { Line, Scene } from "./types";
 const safeId = z
@@ -5,7 +6,7 @@ const safeId = z
   .regex(/^[a-zA-Z0-9_-]{1,80}$/)
   .refine(
     (s) => !["__proto__", "constructor", "prototype"].includes(s),
-    "Некоректний ідентифікатор.",
+    "Invalid identifier.",
   );
 export const lineSchema = z.object({
   id: safeId,
@@ -19,8 +20,10 @@ export const sceneSchema = z
     id: z.string().max(100),
     title: z.string().trim().min(2).max(100),
     description: z.string().max(1000),
-    genre: z.string().max(40),
-    difficulty: z.enum(["Легка", "Середня", "Складна"]),
+    genre: z.string().max(40).transform((value) => formatLabel(value, "en")),
+    difficulty: z.string().transform((value) => formatLabel(value, "en")).pipe(
+      z.enum(["Easy", "Medium", "Hard"]),
+    ),
     language: z.string().max(40),
     duration: z.number().finite().min(1).max(120),
     offset: z.number().finite().min(0).max(3600),
@@ -54,14 +57,14 @@ export const sceneSchema = z
     )
       ctx.addIssue({
         code: "custom",
-        message: "Ідентифікатори реплік та персонажів мають бути унікальними.",
+        message: "Line and character IDs must be unique.",
       });
     s.lines.forEach((l, i) => {
       if (!ids.has(l.characterId) || l.end <= l.start || l.end > s.duration)
         ctx.addIssue({
           code: "custom",
           path: ["lines", i],
-          message: "Перевір персонажа й таймінги репліки.",
+          message: "Check the character and timing for each line.",
         });
     });
   });
@@ -81,7 +84,7 @@ export function fairAssign(
   phrases = false,
   random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296,
 ) {
-  if (!players.length) throw new Error("Потрібен хоча б один учасник.");
+  if (!players.length) throw new Error("At least one participant is required.");
   const total = workload(scene.lines);
   const units = (
     phrases

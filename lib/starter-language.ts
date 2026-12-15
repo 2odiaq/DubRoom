@@ -3,54 +3,111 @@ import type { Scene } from "./types";
 import type { Locale } from "./language";
 
 type Script = { title: string; film: string; names: string[]; lines: string[] };
-const english: Record<string, Script> = {
-  sintel: {
-    title: "The Dragon Has Something to Say", film: "Sintel",
-    names: ["Traveler", "Dragon"],
-    lines: ["I crossed half the world to find you.", "You could've just texted.",
-      "You never reply!", "I'm a dragon. Have you seen these claws?",
-      "So, are we friends?", "As long as you don't eat my dinner."],
+const ukrainian: Record<string, Script> = {
+  "sintel": {
+    "title": "Дракон має дещо сказати",
+    "film": "Sintel",
+    "names": [
+      "Мандрівниця",
+      "Дракон"
+    ],
+    "lines": [
+      "Я пройшла пів світу, щоб тебе знайти.",
+      "Можна було просто написати.",
+      "Ти ж не відповідаєш на повідомлення!",
+      "Я дракон. У мене лапи.",
+      "То ми друзі?",
+      "Поки ти не з’їла мою вечерю."
+    ]
   },
-  bunny: {
-    title: "Who Took My Carrot?", film: "Big Buck Bunny",
-    names: ["Rabbit", "Squirrel", "Bird"],
-    lines: ["Right. Who took my carrot?", "First I've heard of a carrot.",
-      "Then what's that behind your back?", "It's… an orange umbrella.",
-      "Looks like rain.", "You two owe me lunch."],
+  "bunny": {
+    "title": "Хто забрав мою моркву?",
+    "film": "Big Buck Bunny",
+    "names": [
+      "Кролик",
+      "Білка",
+      "Пташка"
+    ],
+    "lines": [
+      "Так. У кого моя морква?",
+      "Уперше чую про якусь моркву.",
+      "А що це в тебе за спиною?",
+      "Це… дуже помаранчева парасолька.",
+      "Схоже, буде дощ.",
+      "Ви обоє мені винні обід."
+    ]
   },
-  steel: {
-    title: "The Meeting That Went Too Far", film: "Tears of Steel",
-    names: ["Captain", "Engineer", "Robot"],
-    lines: ["Team, we've got a little problem.", "If it's the printer again, I quit.",
-      "Threat detected. Coffee depleted.", "Abort mission. Everybody back to base.",
-      "Who's going to save the world?", "Coffee first. Humanity second."],
+  "steel": {
+    "title": "Нарада, що зайшла надто далеко",
+    "film": "Tears of Steel",
+    "names": [
+      "Капітан",
+      "Інженер",
+      "Робот"
+    ],
+    "lines": [
+      "Колеги, у нас невелика проблема.",
+      "Якщо це знову принтер, я звільняюся.",
+      "Виявлено загрозу. Каву вичерпано.",
+      "Скасовуємо місію. Усім на базу.",
+      "А світ рятувати хто буде?",
+      "Спочатку кава. Потім людство."
+    ]
   },
   "sintel-night": {
-    title: "My Friend Knows a Shortcut", film: "Sintel",
-    names: ["Friend", "Skeptic"],
-    lines: ["I know a shortcut.", "You said that three hours ago.", "Look at that view!",
-      "I'm looking at five percent battery.", "At least we'll have a story to tell.",
-      "Yeah. To the rescue team."],
+    "title": "Коли друг знає короткий шлях",
+    "film": "Sintel",
+    "names": [
+      "Друг",
+      "Скептик"
+    ],
+    "lines": [
+      "Я знаю тут короткий шлях.",
+      "Ти це казав три години тому.",
+      "Подивись, який краєвид!",
+      "А я дивлюся на останні п’ять відсотків батареї.",
+      "Зате буде що розповісти.",
+      "Так. Рятувальникам."
+    ]
   },
   "bunny-solo": {
-    title: "A Monday Morning Monologue", film: "Big Buck Bunny", names: ["Narrator"],
-    lines: ["New day. New opportunities.", "Like the opportunity to sleep five more minutes.",
-      "They say successful people get up early.", "I'll be successful after lunch."],
+    "title": "Внутрішній монолог у понеділок",
+    "film": "Big Buck Bunny",
+    "names": [
+      "Оповідач"
+    ],
+    "lines": [
+      "Новий день. Нові можливості.",
+      "Можливість поспати ще п’ять хвилин.",
+      "Кажуть, успішні люди встають рано.",
+      "Я буду успішним після обіду."
+    ]
   },
   "steel-fast": {
-    title: "Humanity's Final Deadline", film: "Tears of Steel",
-    names: ["Commander", "Analyst", "Pilot", "AI"],
-    lines: ["How much time do we have?", "The deadline was yesterday.",
-      "I asked you to move it!", "Rescheduled. To the day before yesterday.",
-      "Who gave the AI a job?", "You did. Yesterday. After the deadline."],
-  },
+    "title": "Останній дедлайн людства",
+    "film": "Tears of Steel",
+    "names": [
+      "Командир",
+      "Аналітик",
+      "Пілот",
+      "ШІ"
+    ],
+    "lines": [
+      "Скільки в нас часу?",
+      "Дедлайн був учора.",
+      "Я ж просив перенести!",
+      "Перенесено. На позавчора.",
+      "Хто дав роботу штучному інтелекту?",
+      "Ви. Вчора. Після дедлайну."
+    ]
+  }
 };
 
-const englishScenes = scenes.map((scene): Scene => {
-  const script = english[scene.id];
+const ukrainianScenes = scenes.map((scene): Scene => {
+  const script = ukrainian[scene.id];
   return {
-    ...scene, title: script.title, language: "English", author: "DubRoom · starter collection",
-    description: `Dub a scene from ${script.film}. Follow the script or improvise your own lines.`,
+    ...scene, title: script.title, language: "Українська", author: "DubRoom · стартова добірка",
+    description: `Твоя версія сцени з ${script.film}. Авторський сценарій для творчої озвучки: змінюй слова та імпровізуй.`,
     characters: scene.characters.map((character, i) => ({ ...character, name: script.names[i] })),
     lines: scene.lines.map((line, i) => ({ ...line, text: script.lines[i] })),
   };
@@ -58,6 +115,6 @@ const englishScenes = scenes.map((scene): Scene => {
 
 export function starterScene(scene: Scene, locale: Locale): Scene {
   if (scene.owner) return scene;
-  const collection = locale === "en" ? englishScenes : scenes;
+  const collection = locale === "uk" ? ukrainianScenes : scenes;
   return collection.find((starter) => starter.id === scene.id) ?? scene;
 }

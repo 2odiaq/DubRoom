@@ -52,7 +52,7 @@ async function inspectClip(file: File, signal: AbortSignal): Promise<ClipInfo> {
     video.src = url;
     await seek(video, 0.1, signal);
     if (!video.videoWidth || !video.videoHeight)
-      throw new Error("Не вдалося відкрити відео.");
+      throw new Error("Could not open the video.");
     let duration = video.duration;
     // Browser-recorded WebM files can omit the container duration.
     if (!Number.isFinite(duration)) {
@@ -65,7 +65,7 @@ async function inspectClip(file: File, signal: AbortSignal): Promise<ClipInfo> {
       }
     }
     if (!Number.isFinite(duration) || duration > 120 || duration < 1)
-      throw new Error("Обери кліп тривалістю від 1 до 120 секунд.");
+      throw new Error("Choose a clip between 1 and 120 seconds long.");
     let poster: Blob | null = null;
     try {
       const canvas = document.createElement("canvas");
@@ -114,7 +114,7 @@ export function UploadScene({
       else if (image) URL.revokeObjectURL(image);
     }).catch((e) => {
       if (!controller.signal.aborted) {
-        setError(e instanceof Error ? e.message : "Не вдалося відкрити відео.");
+        setError(e instanceof Error ? e.message : "Could not open the video.");
         setFile(null);
       }
     });
@@ -137,9 +137,9 @@ export function UploadScene({
     if ((!candidate.type || candidate.type === "application/octet-stream") && (ext === "webm" || ext === "mp4"))
       candidate = new File([candidate], candidate.name, { type: `video/${ext}` });
     if (!candidate.size || !["video/mp4", "video/webm"].includes(candidate.type.split(";")[0])) {
-      setError(t("Обери непорожнє відео MP4 або WebM.", "Choose a non-empty MP4 or WebM video."));
+      setError(t("Choose a non-empty MP4 or WebM video.", "Обери непорожнє відео MP4 або WebM."));
     } else if (candidate.size > maxFileSize) {
-      setError("Максимальний розмір кліпу — 25 МБ.");
+      setError("Clips can be up to 25 MB.");
     } else {
       setFile(candidate);
     }
@@ -171,29 +171,29 @@ export function UploadScene({
       const sceneDuration = Math.round(duration * 100) / 100;
       onUploaded({
         id: "",
-        title: filename.length >= 2 ? filename : t("Моя сцена", "My scene"),
+        title: filename.length >= 2 ? filename : t("My scene", "Моя сцена"),
         description: "",
-        genre: "Комедія",
-        difficulty: "Легка",
-        language: t("Українська", "English"),
+        genre: "Comedy",
+        difficulty: "Easy",
+        language: t("English", "Українська"),
         duration: sceneDuration,
         offset: 0,
         image,
         video: media.url,
-        characters: [{ id: "c0", name: t("Персонаж 1", "Character 1"), color: "#a78bfa" }],
+        characters: [{ id: "c0", name: t("Character 1", "Персонаж 1"), color: "#a78bfa" }],
         lines: [
           {
             id: "l0",
             characterId: "c0",
-            text: t("Твоя перша репліка", "Your first line"),
+            text: t("Your first line", "Твоя перша репліка"),
             start: 0,
             end: Math.min(4, sceneDuration),
           },
         ],
-        tags: [t("Власна сцена", "Custom scene")],
+        tags: [t("Custom scene", "Власна сцена")],
         author: "",
         source: "",
-        license: t("Авторський контент", "Original content"),
+        license: t("Original content", "Авторський контент"),
         version: 1,
         visibility: "private",
       });
@@ -201,7 +201,7 @@ export function UploadScene({
       setClip(null);
       setRights(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Не вдалося завантажити кліп.");
+      setError(e instanceof Error ? e.message : "Could not upload the clip.");
     } finally {
       setBusy(false);
     }
@@ -218,9 +218,9 @@ export function UploadScene({
     >
       <DialogContent className="upload-dialog" showCloseButton={!busy}>
         <DialogHeader>
-          <DialogTitle>{t("Нова сцена починається тут", "Create a scene")}</DialogTitle>
+          <DialogTitle>{t("Create a scene", "Нова сцена починається тут")}</DialogTitle>
           <DialogDescription>
-            {t("Завантаж короткий кліп. Далі додамо персонажів та репліки.", "Upload a short clip, then add characters and lines.")}
+            {t("Upload a short clip, then add characters and lines.", "Завантаж короткий кліп. Далі додамо персонажів та репліки.")}
           </DialogDescription>
         </DialogHeader>
         <label
@@ -240,18 +240,18 @@ export function UploadScene({
           {clip?.image ? (
             <span className="clip-poster" style={{ backgroundImage: `url("${clip.image}")` }} />
           ) : file && !clip ? <LoaderCircle className="spin" size={40} /> : <FileVideo size={40} />}
-          <b>{file?.name || t("Обери або перетягни відео", "Choose or drop a video here")}</b>
+          <b>{file?.name || t("Choose or drop a video here", "Обери або перетягни відео")}</b>
           <span role="status">
             {clip && file
-              ? `${clip.duration.toFixed(2)} ${t("с", "s")} · ${(file.size / 1024 / 1024).toFixed(2)} ${t("МБ", "MB")} · ${t("Змінити", "Change")}`
-              : file ? t("Перевіряємо кліп…", "Checking clip…")
-              : t("MP4 або WebM · 1–120 секунд · до 25 МБ", "MP4 or WebM · 1–120 seconds · up to 25 MB")}
+              ? `${clip.duration.toFixed(2)} ${t("s", "с")} · ${(file.size / 1024 / 1024).toFixed(2)} ${t("MB", "МБ")} · ${t("Change", "Змінити")}`
+              : file ? t("Checking clip…", "Перевіряємо кліп…")
+              : t("MP4 or WebM · 1–120 seconds · up to 25 MB", "MP4 або WebM · 1–120 секунд · до 25 МБ")}
           </span>
           <input
             className="sr-only"
             type="file"
             accept="video/mp4,video/webm"
-            aria-label={t("Відеофайл", "Video file")}
+            aria-label={t("Video file", "Відеофайл")}
             disabled={busy}
             onChange={(e) => {
               const next = e.target.files?.[0];
@@ -266,11 +266,11 @@ export function UploadScene({
             checked={rights}
             onCheckedChange={(v) => setRights(v === true)}
           />
-          <span>{t("Маю право використовувати цей кліп.", "I have the right to use this clip.")}</span>
+          <span>{t("I have the right to use this clip.", "Маю право використовувати цей кліп.")}</span>
         </label>
         <p className="hint">
           <ShieldCheck size={16} />
-          {t("Нові сцени приватні за замовчуванням.", "New scenes are private by default.")}
+          {t("New scenes are private by default.", "Нові сцени приватні за замовчуванням.")}
         </p>
         {error && (
           <p className="inline-error" role="alert">
@@ -279,7 +279,7 @@ export function UploadScene({
         )}
         <Button disabled={!clip || !rights || busy} onClick={upload}>
           {busy ? <LoaderCircle className="spin" /> : <Upload />}
-          {busy ? t("Завантажуємо кліп…", "Uploading clip…") : t("До редактора сцени", "Open scene editor")}
+          {busy ? t("Uploading clip…", "Завантажуємо кліп…") : t("Open scene editor", "До редактора сцени")}
         </Button>
       </DialogContent>
     </Dialog>
@@ -318,7 +318,7 @@ function EditorPreview({ scene, videoRef, onJump, preview }: {
               background: scene.characters.find((c) => c.id === line.characterId)?.color,
             }}
             aria-current={current === index}
-            aria-label={t(`Перейти до репліки ${index + 1}`, `Jump to line ${index + 1}`)}
+            aria-label={t(`Jump to line ${index + 1}`, `Перейти до репліки ${index + 1}`)}
             title={`${index + 1} · ${line.text}`}
             onClick={() => {
               if (videoRef.current) {
@@ -466,7 +466,7 @@ export function TemplateEditor({
     } catch (e) {
       if ((e as Error).name === "AbortError") return;
       setPreview(null);
-      setError(t("Не вдалося відтворити репліку. Перевір відео.", "Couldn’t preview this line. Check the video."));
+      setError(t("Couldn’t preview this line. Check the video.", "Не вдалося відтворити репліку. Перевір відео."));
     }
   }
 
@@ -475,26 +475,26 @@ export function TemplateEditor({
     stopPreview();
     setError("");
     if (scene.title.trim().length < 2)
-      return fail(t("Назва має містити щонайменше два символи.", "Enter a title with at least two characters."), "scene-title");
+      return fail(t("Enter a title with at least two characters.", "Назва має містити щонайменше два символи."), "scene-title");
     const unnamed = scene.characters.findIndex((c) => !c.name.trim());
     if (unnamed >= 0)
-      return fail(t("Дай ім’я кожному персонажу.", "Give every character a name."), `character-${unnamed}`);
+      return fail(t("Give every character a name.", "Дай ім’я кожному персонажу."), `character-${unnamed}`);
     if (!validRange)
-      return fail(t("Початок має бути від 0 до 3600 с, тривалість від 1 до 120 с.", "Set the start between 0 and 3600 s and the duration between 1 and 120 s."), "clip-start");
+      return fail(t("Set the start between 0 and 3600 s and the duration between 1 and 120 s.", "Початок має бути від 0 до 3600 с, тривалість від 1 до 120 с."), "clip-start");
     const sourceDuration = videoRef.current?.duration;
     const limit = sourceDuration && Number.isFinite(sourceDuration)
       ? sourceDuration : !initial.id ? initial.duration : undefined;
     if (limit && scene.offset + scene.duration > limit + 0.01)
       return fail(t(
-        `Кінець фрагмента виходить за межі відео (${limit.toFixed(2)} с).`,
         `The clip extends beyond the source video (${limit.toFixed(2)} s).`,
+        `Кінець фрагмента виходить за межі відео (${limit.toFixed(2)} с).`,
       ), "clip-length");
     const invalid = scene.lines.findIndex((l) => !validTiming(l, scene.duration) || !l.text.trim());
     if (invalid >= 0) {
       const missing = !scene.lines[invalid].text.trim();
       return fail(missing
-        ? t(`Введи текст репліки ${invalid + 1}.`, `Add text to line ${invalid + 1}.`)
-        : t(`Перевір час репліки ${invalid + 1}.`, `Check the timing of line ${invalid + 1}.`),
+        ? t(`Add text to line ${invalid + 1}.`, `Введи текст репліки ${invalid + 1}.`)
+        : t(`Check the timing of line ${invalid + 1}.`, `Перевір час репліки ${invalid + 1}.`),
         `${missing ? "text" : "start"}-${invalid}`);
     }
     const result = sceneSchema.safeParse(scene);
@@ -515,9 +515,9 @@ export function TemplateEditor({
   function stageImport(lines: Line[], language?: string, offset = 0) {
     const result = fitCues(lines, scene.duration, offset);
     if (!result.lines.length)
-      return fail(t("У межах сцени немає реплік. Перевір таймінги.", "No lines fit this scene. Check the timestamps."));
+      return fail(t("No lines fit this scene. Check the timestamps.", "У межах сцени немає реплік. Перевір таймінги."));
     if (result.lines.length > 100 || result.lines.some((l) => l.text.length > 1500))
-      return fail(t("Ліміт — 100 реплік, до 1500 символів у кожній.", "Use up to 100 lines, with at most 1,500 characters per line."));
+      return fail(t("Use up to 100 lines, with at most 1,500 characters per line.", "Ліміт — 100 реплік, до 1500 символів у кожній."));
     setPending({ ...result, language });
   }
 
@@ -529,7 +529,7 @@ export function TemplateEditor({
     try {
       const result = await api<{ lines: Line[]; language?: string }>("transcribe", { mediaId: match[1] });
       if (!result.lines?.length)
-        throw new Error("Мовлення не знайдено. Додай репліки вручну.");
+        throw new Error("No speech was found. Add the lines manually.");
       stageImport(
         result.lines.map((l) => ({ ...l, characterId: scene.characters[0].id })),
         result.language, scene.offset,
@@ -544,17 +544,17 @@ export function TemplateEditor({
   async function readSubtitles(file: File) {
     setError("");
     if (file.size > 1024 * 1024)
-      return fail(t("Файл субтитрів має бути до 1 МБ.", "Subtitle files must be 1 MB or smaller."));
+      return fail(t("Subtitle files must be 1 MB or smaller.", "Файл субтитрів має бути до 1 МБ."));
     setAction("import");
     try {
       const source = await file.text();
       const lines = parseSrt(source, scene.characters[0].id);
-      if (!lines.length) return fail("У файлі не знайдено реплік із таймінгами.");
+      if (!lines.length) return fail("No timed lines were found in this file.");
       if (source.split(/\r?\n/).filter((row) => row.includes("-->")).length !== lines.length)
-        return fail(t("Частину субтитрів не вдалося прочитати. Перевір формат файлу.", "Some cues could not be read. Check the subtitle format."));
+        return fail(t("Some cues could not be read. Check the subtitle format.", "Частину субтитрів не вдалося прочитати. Перевір формат файлу."));
       stageImport(lines);
     } catch {
-      fail(t("Не вдалося прочитати файл субтитрів.", "Couldn’t read this subtitle file."));
+      fail(t("Couldn’t read this subtitle file.", "Не вдалося прочитати файл субтитрів."));
     } finally {
       setAction(null);
     }
@@ -572,7 +572,7 @@ export function TemplateEditor({
                 ...line,
                 id: crypto.randomUUID(),
                 start: mid,
-                text: words.slice(half).join(" ") || t("Продовження репліки", "Line continued"),
+                text: words.slice(half).join(" ") || t("Line continued", "Продовження репліки"),
               },
             ]
           : [l],
@@ -589,22 +589,22 @@ export function TemplateEditor({
             onClick={() => (dirty ? setLeave(() => onClose) : onClose())}
           >
             <ArrowLeft />
-            {t("Назад", "Back")}
+            {t("Back", "Назад")}
           </Button>
           <h1 className="eyebrow">
-            {t("РЕДАКТОР СЦЕНИ", "SCENE EDITOR")} · {scene.id ? `v${scene.version}` : t("НОВА СЦЕНА", "NEW SCENE")}
+            {t("SCENE EDITOR", "РЕДАКТОР СЦЕНИ")} · {scene.id ? `v${scene.version}` : t("NEW SCENE", "НОВА СЦЕНА")}
           </h1>
           <div className="history-tools">
             <Button size="icon" variant="ghost" onClick={() => restore(true)}
-              disabled={busy || !undo.length} aria-label={t("Скасувати зміну", "Undo")}
-              title={t("Скасувати зміну", "Undo")}><Undo2 /></Button>
+              disabled={busy || !undo.length} aria-label={t("Undo", "Скасувати зміну")}
+              title={t("Undo", "Скасувати зміну")}><Undo2 /></Button>
             <Button size="icon" variant="ghost" onClick={() => restore(false)}
-              disabled={busy || !redo.length} aria-label={t("Повторити зміну", "Redo")}
-              title={t("Повторити зміну", "Redo")}><Redo2 /></Button>
+              disabled={busy || !redo.length} aria-label={t("Redo", "Повторити зміну")}
+              title={t("Redo", "Повторити зміну")}><Redo2 /></Button>
           </div>
           <Button onClick={save} disabled={busy}>
             {action === "save" ? <LoaderCircle className="spin"/> : <Save />}
-            {action === "save" ? t("Зберігаємо…", "Saving…") : t("Зберегти сцену", "Save scene")}
+            {action === "save" ? t("Saving…", "Зберігаємо…") : t("Save scene", "Зберегти сцену")}
           </Button>
         </div>
         {error && (
@@ -618,7 +618,7 @@ export function TemplateEditor({
           <EditorPreview scene={clipScene} videoRef={videoRef} preview={preview} onJump={(i) => focus(`text-${i}`)} />
           <div className="panel">
             <label className="field">
-              {t("Назва сцени", "Scene title")}
+              {t("Scene title", "Назва сцени")}
               <Input
                 id="scene-title"
                 aria-invalid={scene.title.trim().length < 2}
@@ -628,44 +628,44 @@ export function TemplateEditor({
               />
             </label>
             <label className="field">
-              {t("Опис", "Description")}
+              {t("Description", "Опис")}
               <Textarea
                 maxLength={1000}
                 value={scene.description}
                 onChange={(e) => change({ description: e.target.value }, "description")}
-                placeholder={t("Про що ця сцена?", "What is this scene about?")}
+                placeholder={t("What is this scene about?", "Про що ця сцена?")}
               />
             </label>
             <div className="two-fields">
               <label className="field">
-                {t("Жанр", "Genre")}
+                {t("Genre", "Жанр")}
                 <SelectField
-                  label={t("Жанр", "Genre")}
+                  label={t("Genre", "Жанр")}
                   value={scene.genre}
                   onChange={(v) => change({ genre: v })}
                   options={[
-                    "Комедія",
-                    "Фентезі",
+                    "Comedy",
+                    "Fantasy",
                     "Sci-fi",
-                    "Пригоди",
-                    "Драма",
-                    "Анімація",
+                    "Adventure",
+                    "Drama",
+                    "Animation",
                   ].map((value) => ({ value, label: label(value) }))}
                 />
               </label>
               <label className="field">
-                {t("Складність", "Difficulty")}
+                {t("Difficulty", "Складність")}
                 <SelectField
-                  label={t("Складність", "Difficulty")}
+                  label={t("Difficulty", "Складність")}
                   value={scene.difficulty}
                   onChange={(v) => change({ difficulty: v })}
-                  options={["Легка", "Середня", "Складна"].map((value) => ({ value, label: label(value) }))}
+                  options={["Easy", "Medium", "Hard"].map((value) => ({ value, label: label(value) }))}
                 />
               </label>
             </div>
             <div className="two-fields">
               <label className="field">
-                {t("Мова", "Language")}
+                {t("Language", "Мова")}
                 <Input
                   maxLength={40}
                   list="scene-language-options"
@@ -673,29 +673,29 @@ export function TemplateEditor({
                   onChange={(e) => change({ language: e.target.value }, "language")}
                 />
                 <datalist id="scene-language-options">
-                  <option value="English">{t("Англійська", "English")}</option>
-                  <option value="Українська">{t("Українська", "Ukrainian")}</option>
+                  <option value="English">{t("English", "Англійська")}</option>
+                  <option value="Українська">{t("Ukrainian", "Українська")}</option>
                 </datalist>
               </label>
               <label className="field">
-                {t("Доступ", "Visibility")}
+                {t("Visibility", "Доступ")}
                 <SelectField
-                  label={t("Доступ до шаблону", "Template visibility")}
+                  label={t("Template visibility", "Доступ до шаблону")}
                   value={scene.visibility || "private"}
                   onChange={(v) => change({ visibility: v })}
                   options={[
-                    { value: "private", label: t("Тільки я", "Only me") },
-                    { value: "unlisted", label: t("За посиланням", "Anyone with the link") },
-                    { value: "public", label: t("У майстерні", "In the Workshop") },
+                    { value: "private", label: t("Only me", "Тільки я") },
+                    { value: "unlisted", label: t("Anyone with the link", "За посиланням") },
+                    { value: "public", label: t("In the Workshop", "У майстерні") },
                   ]}
                 />
               </label>
             </div>
             <details>
-              <summary>{t("Додаткові налаштування", "More settings")}</summary>
+              <summary>{t("More settings", "Додаткові налаштування")}</summary>
               <div className="two-fields">
                 <label className="field">
-                  {t("Початок фрагмента, с", "Clip start (seconds)")}
+                  {t("Clip start (seconds)", "Початок фрагмента, с")}
                   <Input
                     type="number"
                     min={0}
@@ -707,7 +707,7 @@ export function TemplateEditor({
                   />
                 </label>
                 <label className="field">
-                  {t("Тривалість, с", "Duration (seconds)")}
+                  {t("Duration (seconds)", "Тривалість, с")}
                   <Input
                     type="number"
                     min={1}
@@ -722,9 +722,9 @@ export function TemplateEditor({
                 </label>
               </div>
               <label className="field">
-                {t("Фонова доріжка без голосів", "Background track without dialogue")}
+                {t("Background track without dialogue", "Фонова доріжка без голосів")}
                 <Input
-                  aria-label={t("Фонова аудіодоріжка", "Background audio track")}
+                  aria-label={t("Background audio track", "Фонова аудіодоріжка")}
                   type="file"
                   accept="audio/webm,audio/mp4,audio/mpeg,audio/wav,audio/x-wav,audio/ogg"
                   disabled={busy}
@@ -732,7 +732,7 @@ export function TemplateEditor({
                     const file = e.target.files?.[0];
                     if (!file) return;
                     e.target.value = "";
-                    if (file.size > maxFileSize) return fail(t("Максимум 25 МБ.", "The limit is 25 MB."));
+                    if (file.size > maxFileSize) return fail(t("The limit is 25 MB.", "Максимум 25 МБ."));
                     setError("");
                     setAction("audio");
                     try {
@@ -748,7 +748,7 @@ export function TemplateEditor({
                   }}
                 />
               </label>
-              {action === "audio" && <p role="status">{t("Завантажуємо доріжку…", "Uploading track…")}</p>}
+              {action === "audio" && <p role="status">{t("Uploading track…", "Завантажуємо доріжку…")}</p>}
               {scene.background && (
                 <>
                   <audio controls src={scene.background} />
@@ -756,14 +756,14 @@ export function TemplateEditor({
                     variant="ghost"
                     onClick={() => change({ background: "" })}
                   >
-                    {t("Прибрати фон", "Remove background track")}
+                    {t("Remove background track", "Прибрати фон")}
                   </Button>
                 </>
               )}
               <p className="hint">
                 {t(
-                  "Оригінальний звук не входить у фінальний мікс. Тут можна додати підготовлену музику та ефекти.",
                   "The final mix uses your recorded lines. Add a background track here to include music and sound effects.",
+                  "Оригінальний звук не входить у фінальний мікс. Тут можна додати підготовлену музику та ефекти.",
                 )}
               </p>
             </details>
@@ -772,7 +772,7 @@ export function TemplateEditor({
         <div className="editor-script">
           <div className="panel">
             <div className="panel-title">
-              <h3>{t("Персонажі", "Characters")}</h3>
+              <h3>{t("Characters", "Персонажі")}</h3>
               <Button
                 variant="ghost"
                 size="sm"
@@ -783,7 +783,7 @@ export function TemplateEditor({
                       ...scene.characters,
                       {
                         id: crypto.randomUUID(),
-                        name: `${t("Персонаж", "Character")} ${scene.characters.length + 1}`,
+                        name: `${t("Character", "Персонаж")} ${scene.characters.length + 1}`,
                         color: ["#fbbf24", "#6ee7b7", "#fb7185", "#a78bfa"][
                           scene.characters.length % 4
                         ],
@@ -793,7 +793,7 @@ export function TemplateEditor({
                 }
               >
                 <Plus />
-                {t("Додати", "Add")}
+                {t("Add", "Додати")}
               </Button>
             </div>
             <div className="character-editor">
@@ -804,7 +804,7 @@ export function TemplateEditor({
                     style={{ background: c.color }}
                   />
                   <Input
-                    aria-label={`${t("Ім’я", "Name of")} ${c.name}`}
+                    aria-label={`${t("Name of", "Ім’я")} ${c.name}`}
                     id={`character-${i}`}
                     aria-invalid={!c.name.trim()}
                     maxLength={60}
@@ -820,7 +820,7 @@ export function TemplateEditor({
                   <Button
                     size="icon"
                     variant="ghost"
-                    aria-label={`${t("Видалити", "Remove")} ${c.name}`}
+                    aria-label={`${t("Remove", "Видалити")} ${c.name}`}
                     disabled={scene.characters.length === 1}
                     onClick={() => {
                       const remaining = scene.characters.filter(
@@ -845,13 +845,13 @@ export function TemplateEditor({
           <div className="panel script-panel">
             <div className="panel-title">
               <h3>
-                {t("Репліки", "Lines")} <span className="count">{scene.lines.length}</span>
+                {t("Lines", "Репліки")} <span className="count">{scene.lines.length}</span>
               </h3>
               <div className="button-row">
                 <Button
                   variant="ghost"
                   size="sm"
-                  aria-label={t("Імпортувати SRT або VTT", "Import SRT or VTT")}
+                  aria-label={t("Import SRT or VTT", "Імпортувати SRT або VTT")}
                   disabled={!validRange}
                   onClick={() => srtRef.current?.click()}
                 >
@@ -861,7 +861,7 @@ export function TemplateEditor({
                 <Button
                   variant="ghost"
                   size="sm"
-                  aria-label={t("Експортувати SRT", "Export SRT")}
+                  aria-label={t("Export SRT", "Експортувати SRT")}
                   disabled={!validRange || !validScript}
                   onClick={() =>
                     download(
@@ -892,11 +892,11 @@ export function TemplateEditor({
               <div className="ai-strip">
                 <Sparkles size={18} />
                 <div>
-                  <b>{t("Автотранскрипція", "Automatic transcription")}</b>
+                  <b>{t("Automatic transcription", "Автотранскрипція")}</b>
                   <small>
                     {ai
-                      ? t("Надішле кліп в OpenAI для розпізнавання тексту й таймінгів.", "Sends your clip to OpenAI to transcribe dialogue and timing.")
-                      : t("Потребує підключення AI. Можна працювати вручну або з SRT.", "Connect transcription to use this feature, or add lines manually or from an SRT file.")}
+                      ? t("Sends your clip to OpenAI to transcribe dialogue and timing.", "Надішле кліп в OpenAI для розпізнавання тексту й таймінгів.")
+                      : t("Connect transcription to use this feature, or add lines manually or from an SRT file.", "Потребує підключення AI. Можна працювати вручну або з SRT.")}
                   </small>
                 </div>
                 <Button
@@ -904,7 +904,7 @@ export function TemplateEditor({
                   disabled={!ai || busy || !validRange}
                   onClick={transcribe}
                 >
-                  {action === "transcribe" ? t("Обробка…", "Processing…") : t("Розпізнати", "Transcribe")}
+                  {action === "transcribe" ? t("Processing…", "Обробка…") : t("Transcribe", "Розпізнати")}
                 </Button>
               </div>
             )}
@@ -918,7 +918,7 @@ export function TemplateEditor({
                       className="play-cue"
                       disabled={!validRange || !validTiming(line, scene.duration)}
                       onClick={() => playLine(line)}
-                      aria-label={preview === line ? t("Пауза", "Pause") : t(`Відтворити репліку ${i + 1}`, `Preview line ${i + 1}`)}
+                      aria-label={preview === line ? t("Pause", "Пауза") : t(`Preview line ${i + 1}`, `Відтворити репліку ${i + 1}`)}
                     >
                       {preview === line ? <Pause /> : <Play />}
                     </Button>
@@ -926,7 +926,7 @@ export function TemplateEditor({
                       {String(i + 1).padStart(2, "0")}
                     </span>
                     <SelectField
-                      label={`${t("Персонаж репліки", "Character for line")} ${i + 1}`}
+                      label={`${t("Character for line", "Персонаж репліки")} ${i + 1}`}
                       value={line.characterId}
                       onChange={(v) => updateLine(line.id, { characterId: v })}
                       options={scene.characters.map((c) => ({
@@ -935,7 +935,7 @@ export function TemplateEditor({
                       }))}
                     />
                     <Input
-                      aria-label={`${t("Початок репліки", "Start of line")} ${i + 1}`}
+                      aria-label={`${t("Start of line", "Початок репліки")} ${i + 1}`}
                       type="number"
                       min={0}
                       max={clipScene.duration}
@@ -949,7 +949,7 @@ export function TemplateEditor({
                     />
                     <span>—</span>
                     <Input
-                      aria-label={`${t("Кінець репліки", "End of line")} ${i + 1}`}
+                      aria-label={`${t("End of line", "Кінець репліки")} ${i + 1}`}
                       type="number"
                       min={0}
                       max={clipScene.duration}
@@ -963,11 +963,11 @@ export function TemplateEditor({
                     />
                   </div>
                   <Textarea
-                    aria-label={`${t("Текст репліки", "Text of line")} ${i + 1}`}
+                    aria-label={`${t("Text of line", "Текст репліки")} ${i + 1}`}
                     id={`text-${i}`}
                     aria-invalid={!line.text.trim()}
                     maxLength={1500}
-                    placeholder={t("Введи текст репліки", "Enter dialogue")}
+                    placeholder={t("Enter dialogue", "Введи текст репліки")}
                     value={line.text}
                     onChange={(e) =>
                       updateLine(line.id, { text: e.target.value })
@@ -975,8 +975,8 @@ export function TemplateEditor({
                   />
                   {!validTiming(line, scene.duration) && (
                     <small className="cue-warning">{t(
-                      "Репліка має тривати від 0,1 с і вкладатися в межі сцени.",
                       "Allow at least 0.1 s and keep both timestamps within the scene.",
+                      "Репліка має тривати від 0,1 с і вкладатися в межі сцени.",
                     )}</small>
                   )}
                   <div className="line-tools">
@@ -987,7 +987,7 @@ export function TemplateEditor({
                       disabled={scene.lines.length >= 100 || !validTiming(line, scene.duration) || line.end - line.start < 0.4}
                     >
                       <Scissors />
-                      {t("Розділити", "Split")}
+                      {t("Split", "Розділити")}
                     </Button>
                     {i < scene.lines.length - 1 && (
                       <Button
@@ -1013,13 +1013,13 @@ export function TemplateEditor({
                         }}
                       >
                         <Merge />
-                        {t("Об’єднати", "Merge")}
+                        {t("Merge", "Об’єднати")}
                       </Button>
                     )}
                     <Button
                       variant="ghost"
                       size="icon"
-                      aria-label={`${t("Видалити репліку", "Remove line")} ${i + 1}`}
+                      aria-label={`${t("Remove line", "Видалити репліку")} ${i + 1}`}
                       disabled={scene.lines.length === 1}
                       onClick={() =>
                         change({
@@ -1053,13 +1053,13 @@ export function TemplateEditor({
               }}
             >
               <Plus />
-              {t("Додати репліку", "Add line")}
+              {t("Add line", "Додати репліку")}
             </Button>
           </div>
           <p className="hint">
             {t(
-              "Кожне збереження створює нову версію. Попередні озвучення збережуть свої репліки й таймінги.",
               "Saving creates a new version. Existing dubs keep their original lines and timings.",
+              "Кожне збереження створює нову версію. Попередні озвучення збережуть свої репліки й таймінги.",
             )}
           </p>
         </div>
@@ -1068,24 +1068,24 @@ export function TemplateEditor({
         {pending && (
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>{t("Замінити репліки?", "Replace the script?")}</DialogTitle>
+              <DialogTitle>{t("Replace the script?", "Замінити репліки?")}</DialogTitle>
               <DialogDescription>
                 {t(
-                  `Нових реплік — ${pending.lines.length}. Усі спочатку отримає ${scene.characters[0].name}. Поточні репліки буде замінено.`,
                   `The new script has ${pending.lines.length} timed lines. All will start with ${scene.characters[0].name}. This replaces your current lines.`,
+                  `Нових реплік — ${pending.lines.length}. Усі спочатку отримає ${scene.characters[0].name}. Поточні репліки буде замінено.`,
                 )}
               </DialogDescription>
             </DialogHeader>
             {!!(pending.skipped || pending.trimmed) && <p className="hint">{t(
-              `Поза межами сцени або закоротких — ${pending.skipped}. Обрізано за часом — ${pending.trimmed}.`,
               `${pending.skipped} out-of-range or too-short cues skipped. ${pending.trimmed} trimmed to the clip.`,
+              `Поза межами сцени або закоротких — ${pending.skipped}. Обрізано за часом — ${pending.trimmed}.`,
             )}</p>}
             <div className="button-row">
-              <Button variant="secondary" onClick={() => setPending(null)}>{t("Скасувати", "Cancel")}</Button>
+              <Button variant="secondary" onClick={() => setPending(null)}>{t("Cancel", "Скасувати")}</Button>
               <Button onClick={() => {
                 change({ lines: pending.lines, language: pending.language || scene.language });
                 setPending(null);
-              }}><Check />{t("Замінити репліки", "Replace lines")}</Button>
+              }}><Check />{t("Replace lines", "Замінити репліки")}</Button>
             </div>
           </DialogContent>
         )}
@@ -1093,9 +1093,9 @@ export function TemplateEditor({
       <Dialog open={!!leave} onOpenChange={(open) => { if (!open) setLeave(null); }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t("Залишити редактор?", "Leave the editor?")}</DialogTitle>
+            <DialogTitle>{t("Leave the editor?", "Залишити редактор?")}</DialogTitle>
             <DialogDescription>
-              {t("Тут є незбережені зміни. Збережи сцену, щоб продовжити пізніше.", "You have unsaved changes. Save this scene to continue later.")}
+              {t("You have unsaved changes. Save this scene to continue later.", "Тут є незбережені зміни. Збережи сцену, щоб продовжити пізніше.")}
             </DialogDescription>
           </DialogHeader>
           <div className="button-row">
@@ -1105,10 +1105,10 @@ export function TemplateEditor({
                 void save();
               }}
             >
-              {t("Зберегти", "Save")}
+              {t("Save", "Зберегти")}
             </Button>
             <Button variant="secondary" onClick={() => leave?.()}>
-              {t("Вийти без збереження", "Leave without saving")}
+              {t("Leave without saving", "Вийти без збереження")}
             </Button>
           </div>
         </DialogContent>

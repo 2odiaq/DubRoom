@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { catalogAssets, resolveCatalogAssets, scenes } from "./scenes";
-import { readLocale, localeCookie, type Locale } from "./language";
+import { formatLabel, readLocale, localeCookie, type Locale } from "./language";
 import { starterScene } from "./starter-language";
 import { fairAssign, sceneSchema } from "./domain";
 import type { Member, Scene, User } from "./types";
@@ -106,12 +106,12 @@ export async function handleApi(
     if (request.method !== "GET") {
       const origin = request.headers.get("origin");
       if (origin && origin !== url.origin)
-        fail(403, "Запит має походити з DubRoom.");
+        fail(403, "Open DubRoom and try again.");
       if (Number(request.headers.get("content-length") || 0) > 26 * 1024 * 1024)
-        fail(413, "Файл завеликий. Максимум 25 МБ.");
+        fail(413, "This file is too large. The limit is 25 MB.");
     }
     const db = env.DB;
-    if (!db) fail(503, "Сховище тимчасово недоступне. Спробуй пізніше.");
+    if (!db) fail(503, "Storage is temporarily unavailable. Try again later.");
     const q = (sql: string, ...args: unknown[]) =>
       db.prepare(sql).bind(...args);
     const one = <T = Record<string, unknown>>(
@@ -141,10 +141,10 @@ export async function handleApi(
         ).run();
     }
     const auth = () =>
-      user || fail(401, "Увійди, щоб зберігати сцени й записувати озвучення.");
+      user || fail(401, "Sign in to save scenes and record dubs.");
     const body = async () => {
       const reader = request.body?.getReader();
-      if (!reader) fail(400, "Дані відсутні.");
+      if (!reader) fail(400, "The request is missing its data.");
       let bytes = 0;
       const chunks: Uint8Array[] = [];
       while (true) {
@@ -153,20 +153,20 @@ export async function handleApi(
         bytes += value.byteLength;
         if (bytes > 256000) {
           await reader.cancel();
-          fail(413, "Забагато даних.");
+          fail(413, "The request contains too much data.");
         }
         chunks.push(value);
       }
       try {
         return JSON.parse(await new Blob(chunks as BlobPart[]).text());
       } catch {
-        return fail(400, "Некоректний формат даних.");
+        return fail(400, "The data format is invalid.");
       }
     };
     const form = async () => {
       // Count bytes even for chunked requests before parsing multipart data.
       const reader = request.body?.getReader();
-      if (!reader) fail(400, "Додай файл.");
+      if (!reader) fail(400, "Add a file.");
       let bytes = 0;
       const chunks: Uint8Array[] = [];
       while (true) {
@@ -175,7 +175,7 @@ export async function handleApi(
         bytes += value.byteLength;
         if (bytes > 26 * 1024 * 1024) {
           await reader!.cancel();
-          fail(413, "Файл завеликий. Максимум 25 МБ.");
+          fail(413, "This file is too large. The limit is 25 MB.");
         }
         chunks.push(value);
       }
@@ -186,7 +186,7 @@ export async function handleApi(
           },
         }).formData();
       } catch {
-        return fail(400, "Некоректний формат даних.");
+        return fail(400, "The data format is invalid.");
       }
     };
     const memberQuery = (sid: string) =>
@@ -197,15 +197,22 @@ export async function handleApi(
       );
     const requireRoom = (s?: SessionRow | null) =>
       s ??
-      fail(403, "Кімната недоступна. Скористайся запрошенням від її ведучого.");
+      fail(403, "This room is unavailable. Use an invitation from the host.");
     const member = async (sid: string) =>
       requireRoom(await memberQuery(sid).first<SessionRow>());
     const host = (s: SessionRow) => {
       if (s.host_id !== auth().id)
-        fail(403, "Ця дія доступна ведучому кімнати.");
+        fail(403, "Only the room host can do this.");
     };
-    const snapshot = (row: SnapshotRow) =>
-      resolveCatalogAssets(JSON.parse(row.snapshot) as Scene);
+    const snapshot = (row: SnapshotRow) => {
+      const scene = resolveCatalogAssets(JSON.parse(row.snapshot) as Scene);
+      // Older snapshots stored filter values in Ukrainian. Preserve the script.
+      return {
+        ...scene,
+        genre: formatLabel(scene.genre, "en"),
+        difficulty: formatLabel(scene.difficulty, "en"),
+      };
+    };
     const catalogScene = async (tid: string, language: Locale = locale) => {
       const built = scenes.find((s) => s.id === tid);
       if (built) return starterScene(built, language);
@@ -234,7 +241,7 @@ export async function handleApi(
           )
         : null;
       if (prior) return snapshot(prior);
-      fail(404, "Сцену не знайдено.");
+      fail(404, "Scene not found.");
     };
     const sessionData = async (sid: string) => {
       // One D1 transaction per ordinary poll. The room revision, selected
@@ -274,7 +281,7 @@ export async function handleApi(
     };
     const mediaPermission = async (mid: string) => {
       const m = await one<MediaRow>("SELECT * FROM media WHERE id=?", mid);
-      if (!m) fail(404, "Файл не знайдено.");
+      if (!m) fail(404, "File not found.");
       if (m.owner_id === user?.id) return m;
       if (
         m.session_id &&
@@ -286,13 +293,13 @@ export async function handleApi(
         ))
       )
         return m;
-      if (m.kind === "take") fail(403, "Цей файл приватний.");
+      if (m.kind === "take") fail(403, "This file is private.");
       if (m.kind === "render") {
         const shared = await one(
           "SELECT 1 FROM posts WHERE media_id=? AND visibility IN ('public','unlisted') LIMIT 1",
           mid,
         );
-        if (!shared) fail(403, "Цей файл приватний.");
+        if (!shared) fail(403, "This file is private.");
         return m;
       }
       const target = `/api/media/${mid}`;
@@ -316,7 +323,7 @@ export async function handleApi(
         ))
       )
         return m;
-      fail(403, "Цей файл приватний.");
+      fail(403, "This file is private.");
     };
     const checkOwnedAsset = async (value: string, kind: string) => {
       if (!value && kind !== "clip") return;
@@ -325,14 +332,14 @@ export async function handleApi(
       if (kind === "thumb" && catalogAssets.some((s) => s.image === value))
         return;
       const match = value.match(/^\/api\/media\/([a-zA-Z0-9-]{10,80})$/);
-      if (!match) fail(400, "Використай завантажений у DubRoom файл.");
+      if (!match) fail(400, "Choose a file uploaded to DubRoom.");
       const m = await one<MediaRow>(
         "SELECT * FROM media WHERE id=? AND owner_id=?",
         match![1],
         auth().id,
       );
       if (!m || m.kind !== kind)
-        fail(403, "Файл не належить тобі або має інший тип.");
+        fail(403, "You do not own this file, or its type is incorrect.");
     };
     const storeFile = async (
       file: File,
@@ -342,7 +349,7 @@ export async function handleApi(
       contributors: string[] = [],
     ) => {
       const u = auth();
-      if (!env.BUCKET) fail(503, "Сховище файлів тимчасово недоступне.");
+      if (!env.BUCKET) fail(503, "File storage is temporarily unavailable.");
       const mime = file.type.split(";")[0];
       const allowed =
         kind === "thumb"
@@ -357,12 +364,12 @@ export async function handleApi(
                 "audio/ogg",
               ]
             : ["video/mp4", "video/webm", "video/quicktime"];
-      if (!allowed.includes(mime)) fail(400, "Непідтримуваний формат файлу.");
+      if (!allowed.includes(mime)) fail(400, "Unsupported file format.");
       const limit = kind === "thumb" ? 3 : kind === "take" ? 10 : 25;
       if (!file.size || file.size > limit * 1024 * 1024)
-        fail(413, `Максимальний розмір: ${limit} МБ.`);
+        fail(413, `The maximum file size is ${limit} MB.`);
       if (!(await matchesContainer(file, mime)))
-        fail(400, "Непідтримуваний формат файлу.");
+        fail(400, "Unsupported file format.");
       const mid = uid();
       // Check and reserve the quota in a single statement. Two simultaneous
       // recordings must not both claim the same remaining space.
@@ -383,7 +390,7 @@ export async function handleApi(
         500 * 1024 * 1024 - file.size,
       ).run();
       if (!reservation.meta.changes)
-        fail(413, "Досягнуто ліміту сховища: 500 МБ.");
+        fail(413, "You have reached the 500 MB storage limit.");
       try {
         await env.BUCKET.put(mid, file.stream(), {
           httpMetadata: { contentType: mime },
@@ -451,7 +458,7 @@ export async function handleApi(
         .object({ id: z.string().max(100), saved: z.boolean() })
         .parse(await body());
       if (b.saved && !(await catalogScene(b.id)))
-        fail(404, "Сцену не знайдено.");
+        fail(404, "Scene not found.");
       await (
         b.saved
           ? q(
@@ -466,7 +473,7 @@ export async function handleApi(
     }
     if (resource === "media" && id && request.method === "GET") {
       const m = await mediaPermission(id);
-      if (!env.BUCKET) fail(503, "Сховище недоступне.");
+      if (!env.BUCKET) fail(503, "Storage is unavailable.");
       const range = request.headers.get("range");
       let offset = 0,
         length = m.bytes;
@@ -499,7 +506,7 @@ export async function handleApi(
         id,
         partial ? { range: { offset, length } } : {},
       );
-      if (!object) fail(404, "Файл відсутній.");
+      if (!object) fail(404, "The file is missing.");
       const headers = new Headers({
         "Content-Type": m.mime,
         "Content-Length": String(length),
@@ -521,7 +528,7 @@ export async function handleApi(
       auth();
       const f = await form();
       const file = f.get("file");
-      if (!(file instanceof File)) fail(400, "Обери файл.");
+      if (!(file instanceof File)) fail(400, "Choose a file.");
       const kind = z.enum(["clip", "thumb", "background"]).parse(f.get("kind"));
       const duration = z.coerce
         .number()
@@ -534,7 +541,7 @@ export async function handleApi(
     }
     if (resource === "templates" && id && !action && request.method === "GET") {
       const scene = await catalogScene(id);
-      if (!scene) fail(404, "Сцену не знайдено.");
+      if (!scene) fail(404, "Scene not found.");
       return json(scene);
     }
     const writeTemplate = async (scene: Scene, expectedVersion: number) => {
@@ -576,7 +583,7 @@ export async function handleApi(
         ),
       ]);
       if (!saved.meta.changes)
-        fail(409, "Шаблон уже змінився. Перезавантаж його перед збереженням.");
+        fail(409, "This template has changed. Reload it before saving.");
     };
     if (resource === "templates" && !id && request.method === "POST") {
       const u = auth();
@@ -586,13 +593,13 @@ export async function handleApi(
       if (b.background) await checkOwnedAsset(b.background, "background");
       const bundled = catalogAssets.find((scene) => scene.video === b.video);
       if (bundled && b.offset + b.duration > bundled.duration + 0.01)
-        fail(400, "Перевір персонажа й таймінги репліки.");
+        fail(400, "Check the character and timing for each line.");
       let existing = b.id
         ? await one<TemplateRow>("SELECT * FROM templates WHERE id=?", b.id)
         : null;
       if (existing && existing.owner_id !== u.id) existing = null;
       if (existing && b.version !== existing.version)
-        fail(409, "Шаблон уже змінився. Перезавантаж його перед збереженням.");
+        fail(409, "This template has changed. Reload it before saving.");
       const tid = existing ? existing.id : uid();
       const version = existing ? existing.version + 1 : 1;
       const result = {
@@ -615,7 +622,7 @@ export async function handleApi(
         id,
         u.id,
       );
-      if (!t) fail(403, "Шаблон недоступний.");
+      if (!t) fail(403, "This template is unavailable.");
       if (t.visibility !== "private")
         await writeTemplate(
           { ...snapshot(t), visibility: "private", version: t.version + 1 },
@@ -641,7 +648,7 @@ export async function handleApi(
             u.id,
           )
         : null;
-      if (b.postId && !sharedPost) fail(404, "Озвучення недоступне.");
+      if (b.postId && !sharedPost) fail(404, "This dub is unavailable.");
       const s = sharedPost
         ? snapshot(sharedPost)
         : await sceneById(b.templateId, b.locale);
@@ -679,7 +686,7 @@ export async function handleApi(
     }
     if (resource === "sessions" && id) {
       if (request.method !== "GET" && request.method !== "POST")
-        fail(405, "Дію не знайдено.");
+        fail(405, "Action not found.");
       if (action === "join" && request.method === "POST") {
         const u = auth();
         const b = z.object({ invite: z.string().max(100) }).parse(await body());
@@ -687,7 +694,7 @@ export async function handleApi(
           "SELECT * FROM sessions WHERE id=?",
           id,
         );
-        if (!s) fail(404, "Кімнату не знайдено.");
+        if (!s) fail(404, "Room not found.");
         const existing = await one(
           "SELECT 1 FROM members WHERE session_id=? AND user_id=?",
           id,
@@ -695,9 +702,9 @@ export async function handleApi(
         );
         if (!existing) {
           if (s!.locked)
-            fail(403, "Ведучий закрив кімнату для нових учасників.");
+            fail(403, "The host has closed this room to new participants.");
           if (s!.invite_hash !== (await hash(b.invite)))
-            fail(403, "Запрошення недійсне. Попроси нове посилання.");
+            fail(403, "This invitation is invalid. Ask for a new link.");
           // Recheck the invitation, lock and capacity at insertion time. Two
           // tabs joining as the same guest are also a normal retry.
           const joined = await q(
@@ -721,8 +728,8 @@ export async function handleApi(
               id,
             );
             if (!state?.admitted) {
-              if (state?.n === 8) fail(409, "У кімнаті вже 8 учасників.");
-              fail(403, "Запрошення недійсне. Попроси нове посилання.");
+              if (state?.n === 8) fail(409, "This room already has 8 participants.");
+              fail(403, "This invitation is invalid. Ask for a new link.");
             }
           }
         }
@@ -730,7 +737,7 @@ export async function handleApi(
       }
       const u = auth();
       if (request.method === "GET") {
-        if (action) fail(404, "Дію не знайдено.");
+        if (action) fail(404, "Action not found.");
         const data = await sessionData(id);
         const me = data.members.find((m) => m.user_id === u.id)!;
         if (me.last_seen < now - 10000) {
@@ -779,7 +786,7 @@ export async function handleApi(
           u.id,
         ).run();
         if (!rotated.meta.changes)
-          fail(409, "Стан кімнати змінився. Спробуй ще раз.");
+          fail(409, "The room has changed. Try again.");
         return json({ invite });
       }
       if (action === "ready") {
@@ -826,7 +833,7 @@ export async function handleApi(
           now - 10000,
         );
         if (recent!.n >= 8)
-          fail(429, "Зачекай кілька секунд перед наступним повідомленням.");
+          fail(429, "Wait a few seconds before sending another message.");
         await q(
           "INSERT INTO messages(id,session_id,user_id,name,text,created_at) VALUES(?,?,?,?,?,?)",
           uid(),
@@ -862,7 +869,7 @@ export async function handleApi(
           })
           .parse(await body());
         if (s.revision !== b.revision)
-          fail(409, "Стан кімнати змінився. Спробуй ще раз.");
+          fail(409, "The room has changed. Try again.");
         const people = await all<typeof members.$inferSelect>(
           "SELECT * FROM members WHERE session_id=?",
           id,
@@ -888,7 +895,7 @@ export async function handleApi(
               (v) => !people.some((p) => p.user_id === v),
             )
           )
-            fail(400, "Некоректний розподіл ролей.");
+            fail(400, "Invalid role assignments.");
         }
         if (b.kind === "start") {
           if (
@@ -898,9 +905,9 @@ export async function handleApi(
                 !people.some((p) => p.user_id === assignments[l.id]),
             )
           )
-            fail(400, "Спочатку розподіли всі репліки.");
+            fail(400, "Assign all the lines first.");
           if (people.some((p) => !p.ready))
-            fail(400, "Дочекайся готовності всіх учасників.");
+            fail(400, "Wait for everyone to be ready.");
           phase = "studio";
           playAt = mode === "live" || mode === "blind" ? now + 5000 : null;
         }
@@ -911,13 +918,13 @@ export async function handleApi(
         if (b.kind === "mode") mode = b.mode || "studio";
         if (b.kind === "lock") locked = +!!b.locked;
         if (b.kind === "premiere") {
-          if (!s.render_id) fail(400, "Спочатку створи фінальне відео.");
+          if (!s.render_id) fail(400, "Export the final video first.");
           phase = "premiere";
           playAt = null;
         }
         if (b.kind === "play") {
           if (s.phase !== "premiere" && mode !== "live" && mode !== "blind")
-            fail(400, "Спільний старт недоступний у цьому режимі.");
+            fail(400, "A synchronized start is unavailable in this mode.");
           playAt = now + 5000;
         }
         if (b.kind === "kick") {
@@ -926,7 +933,7 @@ export async function handleApi(
             b.userId === u.id ||
             !people.some((p) => p.user_id === b.userId)
           )
-            fail(400, "Не можна вилучити цього учасника.");
+            fail(400, "This participant cannot be removed.");
           assignments = Object.fromEntries(
             Object.entries(assignments).filter(([, v]) => v !== b.userId),
           );
@@ -968,7 +975,7 @@ export async function handleApi(
           );
         const [result] = await db.batch(changes);
         if (!result.meta.changes)
-          fail(409, "Стан кімнати змінився. Спробуй ще раз.");
+          fail(409, "The room has changed. Try again.");
         return json(await sessionData(id));
       }
       if (action === "takes") {
@@ -982,7 +989,7 @@ export async function handleApi(
           .max(122)
           .parse(f.get("duration"));
         const line = scene.lines.find((l) => l.id === lineId);
-        if (!line) fail(400, "Репліку не знайдено.");
+        if (!line) fail(400, "Line not found.");
         const alreadySaved = async () => {
           const previous = await one<{
             line_id: string;
@@ -995,21 +1002,21 @@ export async function handleApi(
             previous.user_id !== u.id ||
             previous.line_id !== lineId
           )
-            fail(409, "Дубль не належить цій репліці.");
+            fail(409, "This take belongs to a different line.");
           return true;
         };
         // A lost response can be retried even after the host starts a premiere.
         if (await alreadySaved()) return json({ ok: true, id: takeId });
         if (s.phase !== "studio")
-          fail(409, "Стан кімнати змінився. Спробуй ще раз.");
+          fail(409, "The room has changed. Try again.");
         if (JSON.parse(s.assignments)[lineId] !== u.id)
-          fail(403, "Ця репліка призначена іншому учаснику.");
+          fail(403, "This line is assigned to another participant.");
         if (duration > line!.end - line!.start + 2)
-          fail(400, "Дубль довший за репліку.");
+          fail(400, "The take is longer than the line.");
         // The per-user storage quota bounds uploads without leaving a line
         // permanently unrecordable after an arbitrary number of attempts.
         const file = f.get("file");
-        if (!(file instanceof File)) fail(400, "Додай аудіозапис.");
+        if (!(file instanceof File)) fail(400, "Add an audio recording.");
         const mid = await storeFile(file as File, "take", id, duration);
         try {
           const committed = await db!.batch([
@@ -1046,7 +1053,7 @@ export async function handleApi(
           if (!committed[0].meta.changes)
             fail(
               409,
-              "Роль змінилася під час запису. Дубль залишено на пристрої.",
+              "The role changed during recording. Your take is saved on this device.",
             );
         } catch (e) {
           await discardFile(mid);
@@ -1057,7 +1064,7 @@ export async function handleApi(
       }
       if (action === "line") {
         if (s.phase !== "studio")
-          fail(409, "Стан кімнати змінився. Спробуй ще раз.");
+          fail(409, "The room has changed. Try again.");
         const b = z
           .object({
             lineId: z.string().max(80),
@@ -1066,7 +1073,7 @@ export async function handleApi(
           })
           .parse(await body());
         if (s.host_id !== u.id && JSON.parse(s.assignments)[b.lineId] !== u.id)
-          fail(403, "Обирати дубль може виконавець або ведучий.");
+          fail(403, "Only the performer or host can select a take.");
         if (
           !(await one(
             "SELECT 1 FROM takes WHERE id=? AND session_id=? AND line_id=?",
@@ -1075,7 +1082,7 @@ export async function handleApi(
             b.lineId,
           ))
         )
-          fail(400, "Дубль не належить цій репліці.");
+          fail(400, "This take belongs to a different line.");
         // Guard both statements against a concurrent role change or export.
         const [selection] = await db.batch([
           q(
@@ -1095,13 +1102,13 @@ export async function handleApi(
           ),
         ]);
         if (!selection.meta.changes)
-          fail(409, "Стан кімнати змінився. Спробуй ще раз.");
+          fail(409, "The room has changed. Try again.");
         return json({ ok: true });
       }
       if (action === "render") {
         host(s);
         if (s.phase !== "studio")
-          fail(409, "Стан кімнати змінився. Спробуй ще раз.");
+          fail(409, "The room has changed. Try again.");
         const f = await form();
         const revision = z
           .string()
@@ -1109,15 +1116,15 @@ export async function handleApi(
           .transform(Number)
           .parse(f.get("revision"));
         if (revision !== s.take_revision)
-          fail(409, "Дублі змінилися під час експорту. Створи відео ще раз.");
+          fail(409, "The takes changed during export. Export the video again.");
         const count = await one<CountRow>(
           "SELECT COUNT(*) n FROM line_states WHERE session_id=? AND status='approved'",
           id,
         );
         if (count!.n !== scene.lines.length)
-          fail(400, "Підтвердь фінальний дубль для кожної репліки.");
+          fail(400, "Confirm the final take for every line.");
         const file = f.get("file");
-        if (!(file instanceof File)) fail(400, "Відеофайл відсутній.");
+        if (!(file instanceof File)) fail(400, "The video file is missing.");
         const contributors = (
           await all<{ user_id: string }>(
             "SELECT DISTINCT t.user_id FROM takes t JOIN line_states l ON l.take_id=t.id WHERE l.session_id=?",
@@ -1140,7 +1147,7 @@ export async function handleApi(
             u.id,
           ).run();
           if (!result.meta.changes)
-            fail(409, "Дублі або ведучий змінилися. Повтори експорт.");
+            fail(409, "The takes or the host changed. Export the video again.");
         } catch (e) {
           await discardFile(mid);
           throw e;
@@ -1155,7 +1162,7 @@ export async function handleApi(
             title: z.string().trim().min(2).max(100),
           })
           .parse(await body());
-        if (!s.render_id) fail(400, "Спочатку створи готове відео.");
+        if (!s.render_id) fail(400, "Export the video first.");
         const pid = uid();
         // Check the actual contributors of this immutable render in the same
         // statement as publication. Missing members do not imply consent.
@@ -1186,8 +1193,8 @@ export async function handleApi(
             current.host_id !== u.id ||
             current.render_id !== s.render_id
           )
-            fail(409, "Стан кімнати змінився. Спробуй ще раз.");
-          fail(400, "Усі учасники мають дозволити публікацію у кімнаті.");
+            fail(409, "The room has changed. Try again.");
+          fail(400, "Everyone in the room must agree to publication.");
         }
         return json({ id: pid });
       }
@@ -1222,7 +1229,7 @@ export async function handleApi(
           p.user_id === user?.id
         )
       )
-        fail(404, "Озвучення недоступне.");
+        fail(404, "This dub is unavailable.");
       if (request.method === "GET")
         return json({
           ...p,
@@ -1260,7 +1267,7 @@ export async function handleApi(
         return json({ ok: true });
       }
       if (!action && request.method === "DELETE") {
-        if (p!.user_id !== u.id) fail(403, "Це озвучення іншого автора.");
+        if (p!.user_id !== u.id) fail(403, "This dub belongs to someone else.");
         await q("UPDATE posts SET visibility='private' WHERE id=?", id).run();
         return json({ ok: true });
       }
@@ -1288,7 +1295,7 @@ export async function handleApi(
       if (!env.OPENAI_API_KEY)
         fail(
           503,
-          "Автотранскрипцію ще не підключено. Додай репліки вручну або імпортуй SRT.",
+          "Automatic transcription has not been connected. Add lines manually or import an SRT file.",
         );
       const { mediaId } = z
         .object({ mediaId: z.string().uuid() })
@@ -1298,7 +1305,7 @@ export async function handleApi(
         mediaId,
         u.id,
       );
-      if (!media) fail(403, "Кліп недоступний.");
+      if (!media) fail(403, "This clip is unavailable.");
       const cached = await one<typeof processing.$inferSelect>(
         "SELECT * FROM processing WHERE media_id=?",
         mediaId,
@@ -1312,10 +1319,10 @@ export async function handleApi(
         now - 600000,
       ).run();
       if (!claim.meta.changes)
-        fail(409, "Цей кліп уже обробляється. Спробуй за хвилину.");
+        fail(409, "This clip is being processed. Try again in a minute.");
       try {
         const object = await env.BUCKET!.get(mediaId);
-        if (!object) fail(404, "Відео відсутнє.");
+        if (!object) fail(404, "The video is missing.");
         const f = new FormData();
         f.append(
           "file",
@@ -1340,7 +1347,7 @@ export async function handleApi(
         if (!r.ok)
           fail(
             502,
-            "Сервіс транскрипції не зміг обробити кліп. Перевір формат або спробуй пізніше.",
+            "Transcription failed. Check the file format or try again later.",
           );
         const result = z
           .object({
@@ -1359,11 +1366,11 @@ export async function handleApi(
         if (!result.success)
           fail(
             502,
-            "Сервіс транскрипції не зміг обробити кліп. Перевір формат або спробуй пізніше.",
+            "Transcription failed. Check the file format or try again later.",
           );
         const output = {
           language: result.data.language,
-          characters: [{ id: "speaker1", name: "Спікер 1", color: "#a78bfa" }],
+          characters: [{ id: "speaker1", name: "Speaker 1", color: "#a78bfa" }],
           lines: result.data.segments
             .filter((s) => s.end > s.start && s.start >= 0 && s.text)
             .map((s, i) => ({
@@ -1390,10 +1397,10 @@ export async function handleApi(
         throw e;
       }
     }
-    fail(404, "Дію не знайдено.");
+    fail(404, "Action not found.");
   } catch (error) {
     if (error instanceof URIError)
-      return json({ error: "Некоректний формат даних." }, 400);
+      return json({ error: "The data format is invalid." }, 400);
     if (error instanceof HttpError)
       return json({ error: error.message }, error.status);
     if (error instanceof z.ZodError)
@@ -1413,7 +1420,7 @@ export async function handleApi(
     return json(
       {
         error:
-          "Не вдалося зберегти зміни. Твої дані залишаються на екрані — спробуй ще раз.",
+          "Could not save your changes. Your edits are still on screen. Try again.",
       },
       503,
     );

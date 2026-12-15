@@ -72,12 +72,12 @@ import { ScriptPreview } from "./script-preview";
 import { matchesQuery, readDestination, readInvitation } from "@/lib/catalog";
 import type { Scene, User } from "@/lib/types";
 const nav: [LucideIcon, string, string, string][] = [
-  [Compass, "Майстерня", "Workshop", "workshop"],
-  [Trophy, "Виклики", "Challenges", "challenges"],
-  [Users, "Спільнота", "Community", "community"],
-  [Clapperboard, "Мої озвучення", "My dubs", "dubs"],
-  [Bookmark, "Збережене", "Saved", "saved"],
-  [Mic2, "Мої шаблони", "My templates", "templates"],
+  [Compass, "Workshop", "Майстерня", "workshop"],
+  [Trophy, "Challenges", "Виклики", "challenges"],
+  [Users, "Community", "Спільнота", "community"],
+  [Clapperboard, "My dubs", "Мої озвучення", "dubs"],
+  [Bookmark, "Saved", "Збережене", "saved"],
+  [Mic2, "My templates", "Мої шаблони", "templates"],
 ];
 type Draft = {
   id: string;
@@ -125,9 +125,9 @@ type ModelContext = {
   ) => void | Promise<void>;
 };
 const countForms = {
-  scene: ["сцена", "сцени", "сцен", "scene", "scenes"],
-  character: ["персонаж", "персонажі", "персонажів", "character", "characters"],
-  line: ["репліка", "репліки", "реплік", "line", "lines"],
+  scene: ["scene", "scenes", "сцена", "сцени", "сцен"],
+  character: ["character", "characters", "персонаж", "персонажі", "персонажів"],
+  line: ["line", "lines", "репліка", "репліки", "реплік"],
 };
 function pagePath(view: string) {
   return view === "workshop" ? "/" : `/?view=${encodeURIComponent(view)}`;
@@ -150,7 +150,7 @@ function Workspace() {
   const { locale, setLocale, t, label, sceneText, message } = useLocale();
   const plurals = new Intl.PluralRules(locale);
   function countNoun(n: number, noun: keyof typeof countForms) {
-    const [one, few, many, singular, plural] = countForms[noun];
+    const [singular, plural, one, few, many] = countForms[noun];
     const form = plurals.select(n);
     return locale === "en"
       ? form === "one"
@@ -172,7 +172,7 @@ function Workspace() {
     [error, setError] = useState("");
   const [view, setView] = useState("workshop"),
     [search, setSearch] = useState(""),
-    [genre, setGenre] = useState("Усі сцени"),
+    [genre, setGenre] = useState("All scenes"),
     [players, setPlayers] = useState("any"),
     [difficulty, setDifficulty] = useState("any"),
     [length, setLength] = useState("any"),
@@ -200,7 +200,7 @@ function Workspace() {
   const filterCount = [length, players, difficulty].filter(
     (v) => v !== "any",
   ).length;
-  const hasFilters = !!filterCount || !!search || genre !== "Усі сцени";
+  const hasFilters = !!filterCount || !!search || genre !== "All scenes";
   const selected = selectedSource && sceneText(selectedSource);
   const searchRef = useRef<HTMLInputElement>(null);
   const notify = useCallback(
@@ -209,8 +209,8 @@ function Workspace() {
         e instanceof Error
           ? message(e.message)
           : t(
-              "Щось пішло не так. Спробуй ще раз.",
               "Something went wrong. Try again.",
+              "Щось пішло не так. Спробуй ще раз.",
             ),
       );
     },
@@ -351,7 +351,7 @@ function Workspace() {
 
   function clearFilters() {
     setSearch("");
-    setGenre("Усі сцени");
+    setGenre("All scenes");
     setPlayers("any");
     setDifficulty("any");
     setLength("any");
@@ -443,10 +443,10 @@ function Workspace() {
       if (next && !scenes.some((scene) => scene.id === s.id)) void load();
       toast.success(
         next
-          ? t("Сцену збережено", "Scene saved")
+          ? t("Scene saved", "Сцену збережено")
           : t(
-              "Сцену прибрано зі збереженого",
               "Scene removed from saved scenes",
+              "Сцену прибрано зі збереженого",
             ),
       );
     } catch (e) {
@@ -456,7 +456,7 @@ function Workspace() {
   async function share(url: string) {
     try {
       await navigator.clipboard.writeText(url);
-      toast.success(t("Посилання скопійовано", "Link copied"));
+      toast.success(t("Link copied", "Посилання скопійовано"));
     } catch {
       toast.info(url, { duration: 10000 });
     }
@@ -471,7 +471,7 @@ function Workspace() {
     const starter = initialScenes.find((scene) => scene.id === d.template_id);
     if (
       starter &&
-      [starter.title, starterScene(starter, "en").title].includes(d.title)
+      [starter.title, starterScene(starter, "uk").title].includes(d.title)
     )
       return sceneText(starter).title;
     return d.title;
@@ -513,10 +513,10 @@ function Workspace() {
     };
     void register({
       name: "dubroom_search_scenes",
-      title: t("Пошук сцен DubRoom", "Search DubRoom scenes"),
+      title: t("Search DubRoom scenes", "Пошук сцен DubRoom"),
       description: t(
-        "Шукати доступні сцени за назвою, персонажем, жанром або тегом. Оновлює пошук у каталозі.",
         "Search available workshop scenes by title, character, genre, or tag. Updates the visible catalog filter.",
+        "Шукати доступні сцени за назвою, персонажем, жанром або тегом. Оновлює пошук у каталозі.",
       ),
       inputSchema: {
         type: "object",
@@ -534,8 +534,8 @@ function Workspace() {
         )
           throw new Error(
             t(
-              "Запит має бути рядком до 100 символів.",
               "Enter a search query of up to 100 characters.",
+              "Запит має бути рядком до 100 символів.",
             ),
           );
         const query = input.query;
@@ -552,10 +552,10 @@ function Workspace() {
     });
     void register({
       name: "dubroom_open_scene",
-      title: t("Переглянути сцену", "Open scene preview"),
+      title: t("Open scene preview", "Переглянути сцену"),
       description: t(
-        "Відкрити попередній перегляд доступної сцени без створення кімнати чи ввімкнення мікрофона.",
         "Preview an available scene without creating a room or activating the microphone.",
+        "Відкрити попередній перегляд доступної сцени без створення кімнати чи ввімкнення мікрофона.",
       ),
       inputSchema: {
         type: "object",
@@ -570,11 +570,11 @@ function Workspace() {
           Object.keys(input).length !== 1
         )
           throw new Error(
-            t("Потрібно вказати sceneId.", "sceneId is required."),
+            t("sceneId is required.", "Потрібно вказати sceneId."),
           );
         const scene = scenes.find((s) => s.id === input.sceneId);
         if (!scene)
-          throw new Error(t("Сцену не знайдено.", "Scene not found."));
+          throw new Error(t("Scene not found.", "Сцену не знайдено."));
         previewFromTool(scene);
         return { id: scene.id, title: sceneText(scene).title, opened: true };
       },
@@ -599,7 +599,7 @@ function Workspace() {
       (s) =>
         (view !== "saved" || saved.includes(s.id)) &&
         (view !== "templates" || Boolean(user && s.owner === user.id)) &&
-        (genre === "Усі сцени" || s.genre === genre) &&
+        (genre === "All scenes" || s.genre === genre) &&
         (players === "any" ||
           (players === "group"
             ? s.characters.length >= 3
@@ -657,7 +657,7 @@ function Workspace() {
     <div className="inline-error" role="alert">
       {message(feedError)}
       <Button variant="ghost" onClick={() => setFeedVersion((v) => v + 1)}>
-        {t("Повторити", "Try again")}
+        {t("Try again", "Повторити")}
       </Button>
     </div>
   ) : null;
@@ -677,7 +677,7 @@ function Workspace() {
           <span className="scene-genre">{label(s.genre)}</span>
           <button
             className={`save-button ${saved.includes(s.id) ? "is-saved" : ""}`}
-            aria-label={`${saved.includes(s.id) ? t("Прибрати зі збереженого", "Remove from saved scenes") : t("Зберегти", "Save")} ${s.title}`}
+            aria-label={`${saved.includes(s.id) ? t("Remove from saved scenes", "Прибрати зі збереженого") : t("Save", "Зберегти")} ${s.title}`}
             aria-pressed={saved.includes(s.id)}
             onClick={() => saveScene(s)}
           >
@@ -688,7 +688,7 @@ function Workspace() {
           </button>
           <button
             className="scene-play"
-            aria-label={t(`Відкрити ${s.title}`, `Open ${s.title}`)}
+            aria-label={t(`Open ${s.title}`, `Відкрити ${s.title}`)}
             onClick={() => openScene(source)}
           >
             <span>
@@ -704,7 +704,7 @@ function Workspace() {
               {countNoun(s.characters.length, "character")}
             </span>
             <span
-              className={`difficulty ${s.difficulty === "Легка" ? "easy" : s.difficulty === "Складна" ? "hard" : ""}`}
+              className={`difficulty ${s.difficulty === "Easy" ? "easy" : s.difficulty === "Hard" ? "hard" : ""}`}
             >
               {label(s.difficulty)}
             </span>
@@ -723,10 +723,10 @@ function Workspace() {
                     : "Tears of Steel"}
             </span>
             <button
-              aria-label={t(`Озвучити ${s.title}`, `Dub ${s.title}`)}
+              aria-label={t(`Dub ${s.title}`, `Озвучити ${s.title}`)}
               onClick={() => openScene(source)}
             >
-              <Mic2 size={15} /> {t("Озвучити", "Dub")}
+              <Mic2 size={15} /> {t("Dub", "Озвучити")}
             </button>
           </div>
         </div>
@@ -751,11 +751,11 @@ function Workspace() {
               <SidebarGroup key={i}>
                 <SidebarGroupLabel>
                   {i
-                    ? t("БІБЛІОТЕКА", "LIBRARY")
-                    : t("ТВІЙ ТВОРЧИЙ ПРОСТІР", "YOUR CREATIVE SPACE")}
+                    ? t("LIBRARY", "БІБЛІОТЕКА")
+                    : t("YOUR CREATIVE SPACE", "ТВІЙ ТВОРЧИЙ ПРОСТІР")}
                 </SidebarGroupLabel>
                 <SidebarMenu>
-                  {items.map(([Icon, uk, en, key]) => (
+                  {items.map(([Icon, en, uk, key]) => (
                     <SidebarMenuItem key={key}>
                       <SidebarMenuButton
                         aria-current={view === key ? "page" : undefined}
@@ -763,7 +763,7 @@ function Workspace() {
                         onClick={() => navigate(key)}
                       >
                         <Icon />
-                        <span>{t(uk, en)}</span>
+                        <span>{t(en, uk)}</span>
                         {key === "saved" && saved.length > 0 && (
                           <small className="nav-count">{saved.length}</small>
                         )}
@@ -776,7 +776,7 @@ function Workspace() {
             {view !== "editor" && (
               <div className="sidebar-note">
                 <Button variant="secondary" onClick={chooseGroupScene}>
-                  <Users /> {t("Створити кімнату", "Create a room")}
+                  <Users /> {t("Create a room", "Створити кімнату")}
                 </Button>
                 <button
                   className="sidebar-join"
@@ -786,7 +786,7 @@ function Workspace() {
                   }}
                 >
                   <Link2 size={16} />{" "}
-                  {t("Ввести запрошення", "Join with a link")}
+                  {t("Join with a link", "Ввести запрошення")}
                 </button>
               </div>
             )}
@@ -794,9 +794,9 @@ function Workspace() {
           <SidebarFooter>
             <label className="mx-3 flex items-center gap-2 text-sm text-sidebar-foreground">
               <Languages size={16} aria-hidden="true" />
-              <span>{t("Мова", "Language")}</span>
+              <span>{t("Language", "Мова")}</span>
               <select
-                aria-label={t("Мова інтерфейсу", "Interface language")}
+                aria-label={t("Interface language", "Мова інтерфейсу")}
                 value={locale}
                 onChange={(e) =>
                   setLocale(e.target.value === "uk" ? "uk" : "en")
@@ -825,11 +825,11 @@ function Workspace() {
                 {user?.name.slice(0, 1).toUpperCase() || "D"}
               </span>
               <div>
-                <b>{user?.name || t("Твій простір", "Your space")}</b>
+                <b>{user?.name || t("Your space", "Твій простір")}</b>
                 <small>
                   {user
-                    ? t("Мій профіль", "My profile")
-                    : t("Увійти та зберігати", "Sign in to save")}
+                    ? t("My profile", "Мій профіль")
+                    : t("Sign in to save", "Увійти та зберігати")}
                 </small>
               </div>
               <Settings2 size={15} />
@@ -845,7 +845,7 @@ function Workspace() {
           {view !== "room" && (
             <SidebarTrigger
               className="mobile-trigger"
-              aria-label={t("Відкрити меню", "Open menu")}
+              aria-label={t("Open menu", "Відкрити меню")}
             />
           )}
           {focused ? (
@@ -858,8 +858,8 @@ function Workspace() {
               </div>
               <span className="studio-context">
                 {view === "room"
-                  ? t("Студія дубляжу", "Recording studio")
-                  : t("Редактор сцени", "Scene editor")}
+                  ? t("Recording studio", "Студія дубляжу")
+                  : t("Scene editor", "Редактор сцени")}
               </span>
               <button
                 className="locale-switch"
@@ -875,8 +875,8 @@ function Workspace() {
                 <Search size={18} />
                 <Input
                   ref={searchRef}
-                  aria-label={t("Пошук сцен", "Search scenes")}
-                  placeholder={t("Пошук", "Search")}
+                  aria-label={t("Search scenes", "Пошук сцен")}
+                  placeholder={t("Search", "Пошук")}
                   value={search}
                   onKeyDown={(e) => {
                     if (e.key === "Escape") setSearch("");
@@ -889,7 +889,7 @@ function Workspace() {
                 />
                 {search ? (
                   <button
-                    aria-label={t("Очистити пошук", "Clear search")}
+                    aria-label={t("Clear search", "Очистити пошук")}
                     onClick={() => {
                       setSearch("");
                       searchRef.current?.focus();
@@ -904,7 +904,7 @@ function Workspace() {
               {user ? (
                 <button className="join-top" onClick={() => setJoinOpen(true)}>
                   <Link2 size={17} />
-                  {t("Приєднатися", "Join a room")}
+                  {t("Join a room", "Приєднатися")}
                 </button>
               ) : (
                 <Button
@@ -914,7 +914,7 @@ function Workspace() {
                   disabled={loading}
                 >
                   <LogIn />
-                  {t("Увійти", "Sign in")}
+                  {t("Sign in", "Увійти")}
                 </Button>
               )}
               <Button
@@ -923,7 +923,7 @@ function Workspace() {
                 disabled={loading}
               >
                 <Plus />
-                {t("Завантажити кліп", "Upload a clip")}
+                {t("Upload a clip", "Завантажити кліп")}
               </Button>
             </>
           )}
@@ -943,7 +943,7 @@ function Workspace() {
                   else void load();
                 }}
               >
-                {t("Повторити", "Try again")}
+                {t("Try again", "Повторити")}
               </Button>
             </div>
           )}
@@ -952,17 +952,17 @@ function Workspace() {
               <Busy />
             ) : (
               <Empty
-                title={t("Твоя бібліотека", "Your library")}
+                title={t("Your library", "Твоя бібліотека")}
                 action={
                   <Button onClick={() => signIn()}>
                     <LogIn />
-                    {t("Увійти", "Sign in")}
+                    {t("Sign in", "Увійти")}
                   </Button>
                 }
               >
                 {t(
-                  "Увійди, щоб побачити власні сцени, збережені роботи й записи.",
                   "Sign in to see your templates, saved scenes and recordings.",
+                  "Увійди, щоб побачити власні сцени, збережені роботи й записи.",
                 )}
               </Empty>
             )
@@ -984,17 +984,17 @@ function Workspace() {
               <Busy />
             ) : (
               <Empty
-                title={t("Твоя роль уже чекає", "Your role is waiting")}
+                title={t("Your role is waiting", "Твоя роль уже чекає")}
                 action={
                   <Button onClick={() => signIn()}>
                     <LogIn />
-                    {t("Увійти та приєднатися", "Sign in and join")}
+                    {t("Sign in and join", "Увійти та приєднатися")}
                   </Button>
                 }
               >
                 {t(
-                  "Увійди, щоб відкрити приватну кімнату.",
                   "Sign in to open this private room.",
+                  "Увійди, щоб відкрити приватну кімнату.",
                 )}
               </Empty>
             )
@@ -1015,8 +1015,8 @@ function Workspace() {
                 openScene(s);
                 toast.success(
                   t(
-                    `Сцену збережено · версія ${s.version}`,
                     `Scene saved · version ${s.version}`,
+                    `Сцену збережено · версія ${s.version}`,
                   ),
                 );
               }}
@@ -1025,11 +1025,11 @@ function Workspace() {
             <>
               {view !== "workshop" && (
                 <div className="page-heading">
-                  <div className="eyebrow">{t("БІБЛІОТЕКА", "LIBRARY")}</div>
+                  <div className="eyebrow">{t("LIBRARY", "БІБЛІОТЕКА")}</div>
                   <h1>
                     {view === "saved"
-                      ? t("Збережені сцени", "Saved scenes")
-                      : t("Мої шаблони", "My templates")}
+                      ? t("Saved scenes", "Збережені сцени")
+                      : t("My templates", "Мої шаблони")}
                     <span>.</span>
                   </h1>
                 </div>
@@ -1041,17 +1041,17 @@ function Workspace() {
                     <div className="featured-content">
                       <div className="pill lime">
                         <Sparkles size={14} />
-                        {t("ВИБІР DUBROOM", "DUBROOM SPOTLIGHT")}
+                        {t("DUBROOM SPOTLIGHT", "ВИБІР DUBROOM")}
                       </div>
                       <h1>
-                        {t("Твоя сцена.", "Your scene.")}
+                        {t("Your scene.", "Твоя сцена.")}
                         <br />
-                        <em>{t("Твій голос.", "Your voice.")}</em>
+                        <em>{t("Your voice.", "Твій голос.")}</em>
                       </h1>
                       <p>
                         {t(
-                          "Озвуч пригоду Сінтел і дракона самостійно або з друзями.",
                           "Give Sintel and her dragon a new voice, solo or with friends.",
+                          "Озвуч пригоду Сінтел і дракона самостійно або з друзями.",
                         )}
                       </p>
                       <div className="featured-actions">
@@ -1060,7 +1060,7 @@ function Workspace() {
                           onClick={() => openScene(featured)}
                         >
                           <Play fill="currentColor" />{" "}
-                          {t("Переглянути сцену", "Preview scene")}
+                          {t("Preview scene", "Переглянути сцену")}
                         </Button>
                         <span>
                           {time(featured.duration)} <i /> <Users size={15} />{" "}
@@ -1076,8 +1076,8 @@ function Workspace() {
                     <span className="party-label">
                       {recent ? <Headphones size={17} /> : <Mic2 size={17} />}
                       {recent
-                        ? t("ПРОДОВЖИТИ ЗАПИС", "PICK UP WHERE YOU LEFT OFF")
-                        : t("РОЗМИНКА", "QUICK WARM-UP")}
+                        ? t("PICK UP WHERE YOU LEFT OFF", "ПРОДОВЖИТИ ЗАПИС")
+                        : t("QUICK WARM-UP", "РОЗМИНКА")}
                     </span>
                     <div className="wave-art" aria-hidden="true">
                       {[
@@ -1091,14 +1091,14 @@ function Workspace() {
                     <h2>
                       {recent
                         ? draftTitle(recent)
-                        : t("Ранок понеділка", "Monday morning")}
+                        : t("Monday morning", "Ранок понеділка")}
                     </h2>
                     <p>
                       {recent
-                        ? `${recent.approved}/${recent.total} ${t("реплік підтверджено", "lines approved")}`
+                        ? `${recent.approved}/${recent.total} ${t("lines approved", "реплік підтверджено")}`
                         : t(
-                            "20 секунд, 4 репліки й один сонний кролик. Спробуй без мікрофона.",
                             "20 seconds, four lines and one sleepy rabbit. Try it without a mic.",
+                            "20 секунд, 4 репліки й один сонний кролик. Спробуй без мікрофона.",
                           )}
                     </p>
                     <Button
@@ -1110,8 +1110,8 @@ function Workspace() {
                     >
                       <AudioLines />
                       {recent
-                        ? t("Повернутися до студії", "Resume session")
-                        : t("Репетирувати", "Try a rehearsal")}
+                        ? t("Resume session", "Повернутися до студії")
+                        : t("Try a rehearsal", "Репетирувати")}
                     </Button>
                   </div>
                 </div>
@@ -1123,12 +1123,12 @@ function Workspace() {
                   <div>
                     <h2>
                       {search
-                        ? t("Результати пошуку", "Search results")
+                        ? t("Search results", "Результати пошуку")
                         : view === "workshop"
-                          ? t("Знайди свою роль", "Find your role")
+                          ? t("Find your role", "Знайди свою роль")
                           : view === "saved"
-                            ? t("Твоя добірка", "Your collection")
-                            : t("Підготовлені сцени", "Your scenes")}{" "}
+                            ? t("Your collection", "Твоя добірка")
+                            : t("Your scenes", "Підготовлені сцени")}{" "}
                       <span className="count">
                         {filtered.length} {countNoun(filtered.length, "scene")}
                       </span>
@@ -1136,8 +1136,8 @@ function Workspace() {
                     {view === "workshop" && (
                       <p>
                         {t(
-                          "Готові сценарії. Жодного монтажу. Просто натисни запис.",
                           "The scripts are ready. Just hit record.",
+                          "Готові сценарії. Жодного монтажу. Просто натисни запис.",
                         )}
                       </p>
                     )}
@@ -1148,12 +1148,12 @@ function Workspace() {
                     onClick={() => setAdvanced(!advanced)}
                   >
                     <SlidersHorizontal />
-                    {t("Фільтри", "Filters")} {filterCount || ""}
+                    {t("Filters", "Фільтри")} {filterCount || ""}
                   </Button>
                 </div>
                 <div className="filter-row">
                   {[
-                    "Усі сцени",
+                    "All scenes",
                     ...new Set(scenes.map((s) => s.genre).filter(Boolean)),
                   ].map((g) => (
                     <Button
@@ -1167,21 +1167,21 @@ function Workspace() {
                     </Button>
                   ))}
                   <SelectField
-                    label={t("Сортування сцен", "Sort scenes")}
+                    label={t("Sort scenes", "Сортування сцен")}
                     value={sort}
                     onChange={setSort}
                     options={[
                       {
                         value: "recommended",
-                        label: t("Добірка DubRoom", "DubRoom picks"),
+                        label: t("DubRoom picks", "Добірка DubRoom"),
                       },
                       {
                         value: "short",
-                        label: t("Спочатку короткі", "Shortest first"),
+                        label: t("Shortest first", "Спочатку короткі"),
                       },
                       {
                         value: "characters",
-                        label: t("Більше персонажів", "Most characters"),
+                        label: t("Most characters", "Більше персонажів"),
                       },
                     ]}
                   />
@@ -1189,83 +1189,83 @@ function Workspace() {
                 {advanced && (
                   <div className="advanced-filters">
                     <SelectField
-                      label={t("Кількість персонажів", "Number of characters")}
+                      label={t("Number of characters", "Кількість персонажів")}
                       value={players}
                       onChange={setPlayers}
                       options={[
                         {
                           value: "any",
-                          label: t("Усі персонажі", "Any number of characters"),
+                          label: t("Any number of characters", "Усі персонажі"),
                         },
                         {
                           value: "1",
-                          label: t("Один персонаж", "One character"),
+                          label: t("One character", "Один персонаж"),
                         },
                         {
                           value: "2",
-                          label: t("Два персонажі", "Two characters"),
+                          label: t("Two characters", "Два персонажі"),
                         },
                         {
                           value: "group",
-                          label: t("3+ персонажі", "3+ characters"),
+                          label: t("3+ characters", "3+ персонажі"),
                         },
                       ]}
                     />
                     <SelectField
-                      label={t("Складність сцени", "Scene difficulty")}
+                      label={t("Scene difficulty", "Складність сцени")}
                       value={difficulty}
                       onChange={setDifficulty}
                       options={[
                         {
                           value: "any",
-                          label: t("Будь-яка складність", "Any difficulty"),
+                          label: t("Any difficulty", "Будь-яка складність"),
                         },
-                        ...["Легка", "Середня", "Складна"].map((value) => ({
+                        ...["Easy", "Medium", "Hard"].map((value) => ({
                           value,
                           label: label(value),
                         })),
                       ]}
                     />
                     <SelectField
-                      label={t("Тривалість сцени", "Scene length")}
+                      label={t("Scene length", "Тривалість сцени")}
                       value={length}
                       onChange={setLength}
                       options={[
                         {
                           value: "any",
-                          label: t("Будь-яка тривалість", "Any length"),
+                          label: t("Any length", "Будь-яка тривалість"),
                         },
                         {
                           value: "30",
-                          label: t("До 30 секунд", "Up to 30 seconds"),
+                          label: t("Up to 30 seconds", "До 30 секунд"),
                         },
                         {
                           value: "60",
-                          label: t("До хвилини", "Up to one minute"),
+                          label: t("Up to one minute", "До хвилини"),
                         },
                       ]}
                     />
                     <Button variant="ghost" onClick={clearFilters}>
-                      {t("Скинути", "Reset")}
+                      {t("Reset", "Скинути")}
                     </Button>
                   </div>
                 )}
                 <div className="scene-grid">{filtered.map(sceneCard)}</div>
                 {!filtered.length && hasFilters ? (
                   <Empty
-                    title={t("Немає збігів", "No matching scenes")}
+                    title={t("No matching scenes", "Немає збігів")}
                     action={
                       <Button onClick={clearFilters}>
                         {t(
-                          "Скинути пошук і фільтри",
                           "Clear search and filters",
+                          "Скинути пошук і фільтри",
                         )}
                       </Button>
                     }
                   >
                     {t(
-                      "Спробуй інше слово або прибери частину фільтрів.",
                       "Try another keyword or remove a filter.",
+                      "Спробуй інше слово або прибери частину фільтрів.",
                     )}
                   </Empty>
                 ) : (
@@ -1273,13 +1273,13 @@ function Workspace() {
                     <Empty
                       title={
                         view === "saved"
-                          ? t("Збережи щось на потім", "Save a scene for later")
+                          ? t("Save a scene for later", "Збережи щось на потім")
                           : view === "templates"
                             ? t(
-                                "Тут буде твоя перша сцена",
                                 "Your first scene goes here",
+                                "Тут буде твоя перша сцена",
                               )
-                            : t("Такої сцени ще немає", "No matching scenes")
+                            : t("No matching scenes", "Такої сцени ще немає")
                       }
                       action={
                         <Button
@@ -1290,24 +1290,24 @@ function Workspace() {
                           }
                         >
                           {view === "templates"
-                            ? t("Завантажити кліп", "Upload a clip")
-                            : t("Відкрити Workshop", "Open the workshop")}
+                            ? t("Upload a clip", "Завантажити кліп")
+                            : t("Open the workshop", "Відкрити Workshop")}
                         </Button>
                       }
                     >
                       {view === "saved"
                         ? t(
-                            "Натисни закладку на будь-якій сцені.",
                             "Select the bookmark on any scene to save it here.",
+                            "Натисни закладку на будь-якій сцені.",
                           )
                         : view === "templates"
                           ? t(
-                              "Додай кліп, персонажів і кілька реплік.",
                               "Add a clip, characters, and a few lines.",
+                              "Додай кліп, персонажів і кілька реплік.",
                             )
                           : t(
-                              "Спробуй інший запит або зміни фільтри.",
                               "Try another search or change the filters.",
+                              "Спробуй інший запит або зміни фільтри.",
                             )}
                     </Empty>
                   )
@@ -1317,59 +1317,59 @@ function Workspace() {
           ) : view === "challenges" ? (
             <>
               <div className="page-heading">
-                <div className="eyebrow">{t("ВИКЛИКИ", "CHALLENGES")}</div>
+                <div className="eyebrow">{t("CHALLENGES", "ВИКЛИКИ")}</div>
                 <h1>
-                  {t("Спробуй іншу роль", "Try a different role")}
+                  {t("Try a different role", "Спробуй іншу роль")}
                   <span>.</span>
                 </h1>
                 <p>
                   {t(
-                    "Маленькі правила, які змінюють усе.",
                     "A few small rules can change the whole scene.",
+                    "Маленькі правила, які змінюють усе.",
                   )}
                 </p>
               </div>
               <div className="challenge-grid">
                 {[
                   {
-                    title: t("Сцена дня", "Scene of the day"),
-                    tag: t("ЩОДЕННИЙ ВИКЛИК", "DAILY CHALLENGE"),
+                    title: t("Scene of the day", "Сцена дня"),
+                    tag: t("DAILY CHALLENGE", "ЩОДЕННИЙ ВИКЛИК"),
                     text: t(
-                      "Одна сцена. Безліч інтерпретацій. Якою буде твоя?",
                       "One scene, countless interpretations. What will yours sound like?",
+                      "Одна сцена. Безліч інтерпретацій. Якою буде твоя?",
                     ),
                     scene: initialScenes[day % initialScenes.length],
                     mode: "studio",
                     solo: true,
                   },
                   {
-                    title: t("Без сценарію", "Off script"),
-                    tag: t("ІМПРОВІЗАЦІЯ", "IMPROV"),
+                    title: t("Off script", "Без сценарію"),
+                    tag: t("IMPROV", "ІМПРОВІЗАЦІЯ"),
                     text: t(
-                      "Забудь підготовлений текст. Вигадай діалог просто під час запису.",
                       "Set the script aside. Make up the dialogue as you record.",
+                      "Забудь підготовлений текст. Вигадай діалог просто під час запису.",
                     ),
                     scene: initialScenes[2],
                     mode: "improv",
                     solo: false,
                   },
                   {
-                    title: t("Один голос — усі ролі", "One voice, every role"),
-                    tag: t("СОЛЬНИЙ ВИКЛИК", "SOLO CHALLENGE"),
+                    title: t("One voice, every role", "Один голос — усі ролі"),
+                    tag: t("SOLO CHALLENGE", "СОЛЬНИЙ ВИКЛИК"),
                     text: t(
-                      "Чотири персонажі. Один актор. Чи впізнають друзі твій голос?",
                       "Four characters, one actor. Will your friends recognize your voice?",
+                      "Чотири персонажі. Один актор. Чи впізнають друзі твій голос?",
                     ),
                     scene: initialScenes[5],
                     mode: "studio",
                     solo: true,
                   },
                   {
-                    title: t("З першого дубля", "One take"),
-                    tag: t("ДУБЛЯЖ НАЖИВО", "LIVE DUB"),
+                    title: t("One take", "З першого дубля"),
+                    tag: t("LIVE DUB", "ДУБЛЯЖ НАЖИВО"),
                     text: t(
-                      "Спільний прохід без пауз. Наступна репліка вже на підході.",
                       "Record together in a single pass. Your next line is coming up.",
+                      "Спільний прохід без пауз. Наступна репліка вже на підході.",
                     ),
                     scene: initialScenes[1],
                     mode: "live",
@@ -1391,7 +1391,7 @@ function Workspace() {
                         onClick={() => createSession(c.scene, c.solo, c.mode)}
                         disabled={busy}
                       >
-                        {t("Прийняти виклик", "Take the challenge")}
+                        {t("Take the challenge", "Прийняти виклик")}
                       </Button>
                     </div>
                   </article>
@@ -1402,45 +1402,45 @@ function Workspace() {
             <>
               <div className="page-heading">
                 <div className="eyebrow">
-                  {t("ТВОЯ ТВОРЧІСТЬ", "YOUR WORK")}
+                  {t("YOUR WORK", "ТВОЯ ТВОРЧІСТЬ")}
                 </div>
                 <h1>
                   {t(
-                    "Кожному голосу — своя історія",
                     "Every voice has a story",
+                    "Кожному голосу — своя історія",
                   )}
                   <span>.</span>
                 </h1>
                 <p>
                   {t(
-                    "Продовжуй запис або повернись до готових озвучень.",
                     "Pick up a recording or revisit a finished dub.",
+                    "Продовжуй запис або повернись до готових озвучень.",
                   )}
                 </p>
               </div>
               <div className="profile-stats">
                 <div>
                   <strong>{drafts.length}</strong>
-                  <span>{t("Сесій", "Sessions")}</span>
+                  <span>{t("Sessions", "Сесій")}</span>
                 </div>
                 <div>
                   <strong>
                     {drafts.filter((d) => d.phase === "premiere").length}
                   </strong>
-                  <span>{t("Готових відео", "Finished videos")}</span>
+                  <span>{t("Finished videos", "Готових відео")}</span>
                 </div>
                 <div>
                   <strong>{drafts.reduce((n, d) => n + d.approved, 0)}</strong>
-                  <span>{t("Підтверджених реплік", "Approved lines")}</span>
+                  <span>{t("Approved lines", "Підтверджених реплік")}</span>
                 </div>
               </div>
               <Tabs defaultValue="sessions">
                 <TabsList>
                   <TabsTrigger value="sessions">
-                    {t("Сесії та чернетки", "Sessions and drafts")}
+                    {t("Sessions and drafts", "Сесії та чернетки")}
                   </TabsTrigger>
                   <TabsTrigger value="published">
-                    {t("Збережені озвучення", "Saved dubs")}
+                    {t("Saved dubs", "Збережені озвучення")}
                   </TabsTrigger>
                 </TabsList>
                 <TabsContent value="sessions">
@@ -1455,10 +1455,10 @@ function Workspace() {
                         <div>
                           <span className="eyebrow">
                             {d.phase === "premiere"
-                              ? t("ГОТОВО ДО ПЕРЕГЛЯДУ", "READY TO WATCH")
+                              ? t("READY TO WATCH", "ГОТОВО ДО ПЕРЕГЛЯДУ")
                               : d.phase === "lobby"
-                                ? t("КІМНАТА", "ROOM")
-                                : t("ЗАПИС ТРИВАЄ", "RECORDING IN PROGRESS")}
+                                ? t("ROOM", "КІМНАТА")
+                                : t("RECORDING IN PROGRESS", "ЗАПИС ТРИВАЄ")}
                           </span>
                           <h3>{draftTitle(d)}</h3>
                           <p>
@@ -1481,18 +1481,18 @@ function Workspace() {
                   {!drafts.length && (
                     <Empty
                       title={t(
-                        "Твій перший дубль попереду",
                         "Ready for your first take?",
+                        "Твій перший дубль попереду",
                       )}
                       action={
                         <Button onClick={() => navigate("workshop")}>
-                          {t("Обрати сцену", "Choose a scene")}
+                          {t("Choose a scene", "Обрати сцену")}
                         </Button>
                       }
                     >
                       {t(
-                        "Почни озвучення — ми збережемо прогрес тут.",
                         "Start a dub and your progress will appear here.",
+                        "Почни озвучення — ми збережемо прогрес тут.",
                       )}
                     </Empty>
                   )}
@@ -1506,13 +1506,13 @@ function Workspace() {
                     !posts.some((p) => p.user_id === user?.id) && (
                       <Empty
                         title={t(
-                          "Ще немає збережених робіт",
                           "No saved dubs yet",
+                          "Ще немає збережених робіт",
                         )}
                       >
                         {t(
-                          "Збережи відео після прем’єри, щоб воно з’явилося тут.",
                           "Save a video after the premiere to see it here.",
+                          "Збережи відео після прем’єри, щоб воно з’явилося тут.",
                         )}
                       </Empty>
                     )}
@@ -1522,18 +1522,18 @@ function Workspace() {
           ) : view === "community" ? (
             <>
               <div className="page-heading">
-                <div className="eyebrow">{t("СПІЛЬНОТА", "COMMUNITY")}</div>
+                <div className="eyebrow">{t("COMMUNITY", "СПІЛЬНОТА")}</div>
                 <h1>
                   {t(
-                    "Одна сцена. Тисячі можливостей",
                     "One scene. A thousand possibilities",
+                    "Одна сцена. Тисячі можливостей",
                   )}
                   <span>.</span>
                 </h1>
                 <p>
                   {t(
-                    "Надихайся чужими версіями — і створюй свою.",
                     "Listen to other people's takes and create your own.",
+                    "Надихайся чужими версіями — і створюй свою.",
                   )}
                 </p>
               </div>
@@ -1545,18 +1545,18 @@ function Workspace() {
                 !posts.some((p) => p.visibility === "public") && (
                   <Empty
                     title={t(
-                      "Перший голос може бути твоїм",
                       "Yours could be the first voice here",
+                      "Перший голос може бути твоїм",
                     )}
                     action={
                       <Button onClick={() => navigate("workshop")}>
-                        {t("Створити першу озвучку", "Create the first dub")}
+                        {t("Create the first dub", "Створити першу озвучку")}
                       </Button>
                     }
                   >
                     {t(
-                      "Опублікуй готовий дубль після прем’єри. Інші зможуть зробити власну версію цієї сцени.",
                       "Publish a finished dub after the premiere so others can make their own version of the scene.",
+                      "Опублікуй готовий дубль після прем’єри. Інші зможуть зробити власну версію цієї сцени.",
                     )}
                   </Empty>
                 )}
@@ -1567,8 +1567,8 @@ function Workspace() {
               <span>
                 <AudioLines size={16} />
                 {t(
-                  "Створено для голосів, що хочуть бути почутими.",
                   "Made for voices that want to be heard.",
+                  "Створено для голосів, що хочуть бути почутими.",
                 )}
               </span>
               <a
@@ -1577,8 +1577,8 @@ function Workspace() {
                 rel="noreferrer"
               >
                 {t(
-                  "Відео Blender · Creative Commons",
                   "Blender films · Creative Commons",
+                  "Відео Blender · Creative Commons",
                 )}
               </a>
             </footer>
@@ -1589,12 +1589,12 @@ function Workspace() {
         <DialogContent className="group-picker">
           <DialogHeader>
             <DialogTitle>
-              {t("Сцена для кімнати", "Choose a room scene")}
+              {t("Choose a room scene", "Сцена для кімнати")}
             </DialogTitle>
             <DialogDescription>
               {t(
-                "Вибери сценарій і натисни «З друзями». Запрошення з’явиться в кімнаті.",
                 "Choose a script and select “With friends”. Invite your cast from the room.",
+                "Вибери сценарій і натисни «З друзями». Запрошення з’явиться в кімнаті.",
               )}
             </DialogDescription>
           </DialogHeader>
@@ -1665,7 +1665,7 @@ function Workspace() {
                   disabled={busy || loading}
                 >
                   <Mic2 />
-                  {t("Озвучити соло", "Dub solo")}
+                  {t("Dub solo", "Озвучити соло")}
                 </Button>
                 <Button
                   variant="secondary"
@@ -1673,7 +1673,7 @@ function Workspace() {
                   disabled={busy || loading}
                 >
                   <Users />
-                  {t("З друзями", "With friends")}
+                  {t("With friends", "З друзями")}
                 </Button>
                 <Button
                   variant="ghost"
@@ -1681,8 +1681,8 @@ function Workspace() {
                   aria-pressed={saved.includes(selected.id)}
                   aria-label={
                     saved.includes(selected.id)
-                      ? t("Прибрати зі збереженого", "Remove from saved scenes")
-                      : t("Зберегти сцену", "Save scene")
+                      ? t("Remove from saved scenes", "Прибрати зі збереженого")
+                      : t("Save scene", "Зберегти сцену")
                   }
                   onClick={() => saveScene(selected)}
                 >
@@ -1705,7 +1705,7 @@ function Workspace() {
                     }}
                   >
                     <Pencil size={14} />
-                    {t("Змінити сценарій", "Edit script")}
+                    {t("Edit script", "Змінити сценарій")}
                   </button>
                 )}
                 {selected.visibility !== "private" && (
@@ -1717,7 +1717,7 @@ function Workspace() {
                     }
                   >
                     <Share2 size={14} />
-                    {t("Поділитися", "Share")}
+                    {t("Share", "Поділитися")}
                   </button>
                 )}
                 {selected.source.startsWith("https://") && (
@@ -1726,7 +1726,7 @@ function Workspace() {
                   </a>
                 )}
                 <button
-                  aria-label={t("Поскаржитися на сцену", "Report scene")}
+                  aria-label={t("Report scene", "Поскаржитися на сцену")}
                   onClick={() => {
                     if (requireUser())
                       setReport({ id: selected.id, reason: "" });
@@ -1755,17 +1755,17 @@ function Workspace() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {t("Твій голос має ім’я", "Your voice has a name")}
+              {t("Your voice has a name", "Твій голос має ім’я")}
             </DialogTitle>
             <DialogDescription>
               {t(
-                "Його бачитимуть учасники твоїх кімнат і автори спільноти.",
                 "People in your rooms and in the community will see this name.",
+                "Його бачитимуть учасники твоїх кімнат і автори спільноти.",
               )}
             </DialogDescription>
           </DialogHeader>
           <label className="field">
-            {t("Ім’я", "Name")}
+            {t("Name", "Ім’я")}
             <Input
               value={profileName}
               onChange={(e) => setProfileName(e.target.value)}
@@ -1782,7 +1782,7 @@ function Workspace() {
                 });
                 setUser(result.user);
                 setProfileOpen(false);
-                toast.success(t("Профіль оновлено", "Profile updated"));
+                toast.success(t("Profile updated", "Профіль оновлено"));
               } catch (e) {
                 notify(e);
               } finally {
@@ -1790,14 +1790,14 @@ function Workspace() {
               }
             }}
           >
-            {t("Зберегти", "Save")}
+            {t("Save", "Зберегти")}
           </Button>
           <a
             className="signout-link"
             href="/signout-with-chatgpt?return_to=/"
             target="_top"
           >
-            {t("Вийти з облікового запису", "Sign out")}
+            {t("Sign out", "Вийти з облікового запису")}
           </a>
         </DialogContent>
       </Dialog>
@@ -1805,12 +1805,12 @@ function Workspace() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {t("Тебе вже чекають?", "Have a room invitation?")}
+              {t("Have a room invitation?", "Тебе вже чекають?")}
             </DialogTitle>
             <DialogDescription>
               {t(
-                "Встав посилання-запрошення від ведучого кімнати.",
                 "Paste the invitation link from the room host.",
+                "Встав посилання-запрошення від ведучого кімнати.",
               )}
             </DialogDescription>
           </DialogHeader>
@@ -1822,8 +1822,8 @@ function Workspace() {
               if (!target) {
                 toast.error(
                   t(
-                    "Потрібне повне запрошення з цього сайту DubRoom.",
                     "Paste the complete invitation from this DubRoom site.",
+                    "Потрібне повне запрошення з цього сайту DubRoom.",
                   ),
                 );
                 return;
@@ -1841,13 +1841,13 @@ function Workspace() {
             }}
           >
             <Input
-              aria-label={t("Запрошення до кімнати", "Room invitation")}
+              aria-label={t("Room invitation", "Запрошення до кімнати")}
               value={joinedUrl}
               onChange={(e) => setJoinedUrl(e.target.value)}
-              placeholder={t("Посилання DubRoom", "DubRoom link")}
+              placeholder={t("DubRoom link", "Посилання DubRoom")}
             />
             <Button type="submit" disabled={!joinedUrl.trim()}>
-              {t("Приєднатися", "Join room")}
+              {t("Join room", "Приєднатися")}
             </Button>
           </form>
         </DialogContent>
@@ -1868,12 +1868,12 @@ function Workspace() {
               <DialogHeader>
                 <DialogTitle>{post.title}</DialogTitle>
                 <DialogDescription>
-                  {t("Озвучення", "Dubbed by")} {post.name} ·{" "}
+                  {t("Dubbed by", "Озвучення")} {post.name} ·{" "}
                   {post.visibility === "public"
-                    ? t("Спільнота", "Community")
+                    ? t("Community", "Спільнота")
                     : post.visibility === "unlisted"
-                      ? t("За посиланням", "Unlisted")
-                      : t("Приватне", "Private")}
+                      ? t("Unlisted", "За посиланням")
+                      : t("Private", "Приватне")}
                 </DialogDescription>
               </DialogHeader>
               <video
@@ -1890,7 +1890,7 @@ function Workspace() {
                   }
                 >
                   <Mic2 />
-                  {t("Створити свою версію", "Make your own version")}
+                  {t("Make your own version", "Створити свою версію")}
                 </Button>
                 {post.visibility !== "private" && (
                   <Button
@@ -1900,12 +1900,12 @@ function Workspace() {
                     }
                   >
                     <Share2 />
-                    {t("Поділитися", "Share")}
+                    {t("Share", "Поділитися")}
                   </Button>
                 )}
                 <Button
                   variant="ghost"
-                  aria-label={t("Вподобати озвучення", "Like dub")}
+                  aria-label={t("Like dub", "Вподобати озвучення")}
                   aria-pressed={!!post.liked}
                   disabled={!!liking}
                   onClick={() => toggleLike(post)}
@@ -1916,7 +1916,7 @@ function Workspace() {
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label={t("Поскаржитися на озвучення", "Report dub")}
+                  aria-label={t("Report dub", "Поскаржитися на озвучення")}
                   onClick={() => {
                     if (requireUser()) setReport({ id: post.id, reason: "" });
                   }}
@@ -1949,10 +1949,10 @@ function Workspace() {
                 }}
               >
                 <Input
-                  aria-label={t("Коментар", "Comment")}
+                  aria-label={t("Comment", "Коментар")}
                   placeholder={t(
-                    "Що скажеш про цю версію?",
                     "What did you think of this version?",
+                    "Що скажеш про цю версію?",
                   )}
                   disabled={submitting}
                   value={comment}
@@ -1960,7 +1960,7 @@ function Workspace() {
                   maxLength={1000}
                 />
                 <Button type="submit" disabled={submitting || !comment.trim()}>
-                  {t("Надіслати", "Send")}
+                  {t("Send", "Надіслати")}
                 </Button>
               </form>
               {post.user_id === user?.id && post.visibility !== "private" && (
@@ -1983,8 +1983,8 @@ function Workspace() {
                       );
                       toast.success(
                         t(
-                          "Озвучення тепер приватне",
                           "This dub is now private",
+                          "Озвучення тепер приватне",
                         ),
                       );
                     } catch (e) {
@@ -1992,7 +1992,7 @@ function Workspace() {
                     }
                   }}
                 >
-                  {t("Зробити приватним", "Make private")}
+                  {t("Make private", "Зробити приватним")}
                 </Button>
               )}
             </>
@@ -2008,17 +2008,17 @@ function Workspace() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {t("Повідомити про проблему", "Report a problem")}
+              {t("Report a problem", "Повідомити про проблему")}
             </DialogTitle>
             <DialogDescription>
               {t(
-                "Опиши порушення або питання щодо прав на цей контент. Звернення буде збережено для перевірки.",
                 "Describe the issue or any rights concerns with this content. Your report will be saved for review.",
+                "Опиши порушення або питання щодо прав на цей контент. Звернення буде збережено для перевірки.",
               )}
             </DialogDescription>
           </DialogHeader>
           <Textarea
-            aria-label={t("Причина скарги", "Reason for report")}
+            aria-label={t("Reason for report", "Причина скарги")}
             value={report?.reason || ""}
             onChange={(e) =>
               setReport((r) => (r ? { ...r, reason: e.target.value } : null))
@@ -2036,7 +2036,7 @@ function Workspace() {
                   reason: report.reason,
                 });
                 setReport(null);
-                toast.success(t("Звернення збережено", "Report saved"));
+                toast.success(t("Report saved", "Звернення збережено"));
               } catch (e) {
                 notify(e);
               } finally {
@@ -2044,7 +2044,7 @@ function Workspace() {
               }
             }}
           >
-            {t("Надіслати звернення", "Send report")}
+            {t("Send report", "Надіслати звернення")}
           </Button>
         </DialogContent>
       </Dialog>
@@ -2069,7 +2069,7 @@ function PostCard({
           className="scene-play"
           style={{ opacity: 1 }}
           onClick={onOpen}
-          aria-label={t(`Дивитися ${post.title}`, `Watch ${post.title}`)}
+          aria-label={t(`Watch ${post.title}`, `Дивитися ${post.title}`)}
         >
           <span>
             <Play fill="currentColor" size={20} />
@@ -2079,17 +2079,17 @@ function PostCard({
           {post.visibility === "private" ? (
             <>
               <LockKeyhole size={13} />
-              {t("Приватне", "Private")}
+              {t("Private", "Приватне")}
             </>
           ) : post.visibility === "unlisted" ? (
             <>
               <Link2 size={13} />
-              {t("За посиланням", "Unlisted")}
+              {t("Unlisted", "За посиланням")}
             </>
           ) : (
             <>
               <Globe size={13} />
-              {t("Спільнота", "Community")}
+              {t("Community", "Спільнота")}
             </>
           )}
         </span>
@@ -2105,7 +2105,7 @@ function PostCard({
             className={post.liked ? "liked" : ""}
             aria-pressed={!!post.liked}
             onClick={onLike}
-            aria-label={t("Вподобати озвучення", "Like dub")}
+            aria-label={t("Like dub", "Вподобати озвучення")}
           >
             <Heart size={15} fill={post.liked ? "currentColor" : "none"} />
             {post.likes || 0}

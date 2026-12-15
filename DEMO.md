@@ -1,26 +1,29 @@
-# DubRoom · показ за 3 хвилини
+# DubRoom in three minutes
 
-**Що сказати на початку**
+> Pick a movie scene and give it a new voice. Each actor records their own lines and chooses a favorite take. DubRoom puts the voices in sync with the film and exports a video you can watch together.
 
-«DubRoom дає змогу озвучити сцену просто в браузері. У кожного актора свої репліки й дублі. Студія підставляє обрані записи у потрібні моменти фільму й збирає спільне відео».
+## Before the demo
 
-## Перед виступом
+1. Complete the [local setup](README.md#run-locally), run `npm run dev` and open [the workshop](http://localhost:5173/).
+2. Keep **English** selected before creating the room. Choose **Sign in** to use the local test profile.
+3. Put on headphones, allow microphone access and record a four-second test. Play it back to check the level.
+4. Make a backup dub in advance. Save it privately and download the video from the premiere.
 
-- У каталозі проєкту запусти `npm run dev`, якщо [майстерня](http://localhost:5173/) ще не відкрита. Після встановлення залежностей і підготовки локальної бази для показу стартових сцен достатньо цього комп’ютера.
-- Вибери мову **до** створення кімнати. Увійди в тестовий профіль, підключи навушники, перевір доступ браузера до мікрофона й запиши чотирисекундну пробу.
-- Для запасного варіанта заздалегідь запиши власне відео й завантаж його з прем’єри. Тримай файл під рукою. Перегляд сценарію та репетиція працюють і без доступу до мікрофона.
-- Для справжнього дуету потрібні двоє учасників із різними акаунтами та доступом до тієї самої версії Sites. На localhost усі вкладки використовують одного тестового актора.
+One laptop is enough for the solo demo. For a live duet, use two accounts with access to the same Sites deployment. Localhost tabs share a single performer.
 
-## Сценарій показу
+## Walkthrough
 
-| Час | Що показати |
+| Time | What to show |
 | --- | --- |
-| 0:00–0:25 | Відкрий [сцену з драконом](http://localhost:5173/?scene=sintel). Натисни четверту репліку на 00:15 й увімкни повтор. Зміни інтонацію на другому колі. |
-| 0:25–0:50 | Відкрий [«Внутрішній монолог у понеділок»](http://localhost:5173/?scene=bunny-solo). Це чотири короткі репліки одного оповідача. Вибери «Озвучити соло». |
-| 0:50–1:55 | Увімкни мікрофон. Після відліку прочитай першу репліку. Запиши іншу версію, прослухай обидві та підтвердь обрану. Так само пройди решту сценарію. |
-| 1:55–2:30 | Прослухай мікс і створи відео. Залиш вкладку активною до завершення експорту. На прем’єрі запусти ролик, потім збережи його з доступом «Тільки я». |
-| 2:30–3:00 | Покажи результат у «Моїх озвученнях». Вибери «Створити кімнату», сцену з двома персонажами та «З друзями». Покажи запрошення, баланс ролей і режими запису. |
+| 0:00–0:25 | Open [The Dragon Has Something to Say](http://localhost:5173/?scene=sintel). Select the fourth line at 00:15 and turn on **Loop line**. Try “I'm a dragon. Have you seen these claws?” twice with different delivery. |
+| 0:25–0:50 | Open [A Monday Morning Monologue](http://localhost:5173/?scene=bunny-solo). Point out the single narrator and four short lines. Choose **Dub solo**. |
+| 0:50–1:55 | Select **Enable microphone**. Start recording and read “New day. New opportunities.” after the countdown. Record a second version, compare both takes and approve your favorite. Record and approve the remaining lines. |
+| 1:55–2:30 | Choose **Preview mix**, then **Create video**. Keep the tab visible until export finishes. Play the result at the premiere and save it with **Only me** visibility. |
+| 2:30–3:00 | Find your recording in **My dubs**. Choose **Create a room**, select a two-character scene and click **With friends**. Show the invitation link, role balancing and recording modes. |
 
-## Запасний маршрут
+## If something goes wrong
 
-Якщо часу мало, покажи репетицію однієї репліки та готове приватне відео з бібліотеки. Якщо браузер не може закодувати відео, можна прослухати мікс і завантажити WAV. Якщо перервалося завантаження дубля, повернись до цієї кімнати в тому самому профілі браузера й повтори збереження.
+- **No microphone or little time** — Loop one line in the preview and play the private dub you prepared earlier.
+- **Video encoding unavailable** — Play the mix and download the WAV.
+- **Interrupted take upload** — Reopen the room in the same browser profile and retry the save.
+- **Interrupted final video upload** — Keep the tab open, leave the takes unchanged and choose **Retry upload**.
