@@ -6,6 +6,8 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "deploy:check": "npm run check && wrangler deploy --dry-run --config deploy/wrangler.jsonc",
+    "deploy": "npm run deploy:check && wrangler d1 migrations apply DB --remote --config deploy/wrangler.jsonc && wrangler deploy --config deploy/wrangler.jsonc",
     "install:ci": "node scripts/install-ci.mjs",
     "dev": "node scripts/run-framework.mjs dev",
     "build": "node scripts/run-framework.mjs build",

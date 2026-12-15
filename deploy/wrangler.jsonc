@@ -1,0 +1,24 @@
+{
+  "name": "dubroom",
+  "account_id": "dd292ab97103300b49efeb9c8fcaf822",
+  "workers_dev": false,
+  "routes": [{ "pattern": "dubroom.borovail.com", "custom_domain": true }],
+  "preview_urls": false,
+  "compatibility_date": "2026-05-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "../dist/server/index.js",
+  "base_dir": "../dist/server",
+  "no_bundle": true,
+  "rules": [{ "type": "ESModule", "globs": ["**/*.js", "**/*.mjs"] }],
+  "assets": { "directory": "../dist/client" },
+  "vars": {
+    "GOOGLE_CLIENT_ID": "979473284361-la52nslqiiu5hieu7p59bo5lhrg7sbs3.apps.googleusercontent.com"
+  },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "dubroom-db",
+    "database_id": "3428eeb7-5896-4ef3-ab23-68232b72df2e",
+    "migrations_dir": "../drizzle"
+  }],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "dubroom-media" }]
+}

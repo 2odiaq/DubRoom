@@ -67,12 +67,30 @@ The editor can transcribe an uploaded clip on the server through the OpenAI Audi
 
 DubRoom caches the transcript for each file. Assign characters in the editor after importing the transcript. The automated checks do not exercise paid transcription.
 
-## Deploy to Sites
+## Publish to Cloudflare
 
-1. Run `npm run check`. To inspect the built Worker with the local database, run `npm start`.
-2. Preserve the project ID and the `DB` (D1) and `BUCKET` (R2) bindings in `.openai/hosting.json`. The build includes the Worker, client assets, manifest and SQL migrations under `dist`. Local secrets and `.wrangler/state` stay on your machine.
-3. Register the HTTPS origin with Google. Configure GOOGLE_CLIENT_ID and a separate production SESSION_SECRET on the host. Apply the migrations and deploy the verified build.
-4. Over HTTPS, test two accounts, an invitation, recording, a shared premiere and consent withdrawal. Sites controls access to the deployment. A room invitation cannot grant access to a restricted site.
+The production Worker serves [dubroom.borovail.com](https://dubroom.borovail.com). Its bindings and custom domain are defined in [deploy/wrangler.jsonc](deploy/wrangler.jsonc). The generated dist/server/wrangler.json contains local placeholders. Use the scripts below for production.
+
+### Contributors
+
+Save unfinished work on a feature branch before updating. Merge origin/main into your branch, resolve any conflicts, run npm ci and npm run check, and submit your changes for review. A Git push alone does not publish the site. No Cloudflare login is needed for local checks.
+
+### Release from a clean main branch
+
+Use Node.js 22.13 or newer. The person deploying needs access to the configured Cloudflare account, including Workers, D1 and the domain. Run npx wrangler login once if needed. Never share login tokens or .dev.vars.
+
+```sh
+git switch main
+git pull --ff-only origin main
+npm ci
+npm run deploy
+```
+
+The deploy command publishes the current working tree, including uncommitted source changes. It runs tests, builds Vinext, checks the Worker package, applies pending remote D1 migrations and publishes the Worker and assets. Run npm run deploy:check to stop before remote changes. Keep applied SQL files intact and add new backward-compatible migrations under drizzle/. A rollback of Worker code does not revert database changes.
+
+Google sign-in uses a public client ID and a separate production SESSION_SECRET stored in Cloudflare. Keep the existing secret on routine deployments. If provisioning a new Worker, register its exact HTTPS origin in Google Auth Platform and supply a new random session secret on first upload via Wrangler's --secrets-file. Never put secrets in the config. OPENAI_API_KEY is optional.
+
+After publishing, verify sign-in, a room invitation, recording, and playback over HTTPS.
 
 ## Limits and release status
 
@@ -81,7 +99,7 @@ DubRoom caches the transcript for each file. Assign characters in the editor aft
 - Rooms poll the server every 2.5 seconds and use a scheduled start. Timing can vary across devices. There is no live WebRTC voice chat.
 - The browser downloads each selected starter clip in full for accurate seeking. User uploads support HTTP range requests. Rooms and server-side saves require a connection.
 - There is no automatic voice isolation, voice cloning, AI performance scoring, billing, ranking or moderation dashboard. Reports are stored for manual review.
-- This is a private early release. Public visibility within DubRoom still respects Sites access settings. Wider distribution requires moderation, retention and deletion policies, cost controls, load testing and a review of site access.
+- This is an early release for a university demo. Anyone with the URL can visit the workshop. Wider distribution requires moderation, retention and deletion policies, cost controls, load testing and a review of site access.
 
 ## Code map
 
