@@ -1,3 +1,4 @@
+import { maxLines, maxSeconds } from "./media-limits";
 import { formatLabel } from "./language";
 import { z } from "zod";
 import type { Line, Scene } from "./types";
@@ -12,8 +13,8 @@ export const lineSchema = z.object({
   id: safeId,
   characterId: safeId,
   text: z.string().trim().min(1).max(1500),
-  start: z.number().finite().min(0).max(120),
-  end: z.number().finite().min(0.1).max(120),
+  start: z.number().finite().min(0).max(maxSeconds),
+  end: z.number().finite().min(0.1).max(maxSeconds),
 });
 export const sceneSchema = z
   .object({
@@ -25,10 +26,11 @@ export const sceneSchema = z
       z.enum(["Easy", "Medium", "Hard"]),
     ),
     language: z.string().max(40),
-    duration: z.number().finite().min(1).max(120),
+    duration: z.number().finite().min(1).max(maxSeconds),
     offset: z.number().finite().min(0).max(3600),
     image: z.string().max(1000),
     video: z.string().max(1000),
+    reference: z.string().max(1000).optional(),
     background: z.string().max(1000).optional(),
     characters: z
       .array(
@@ -40,7 +42,7 @@ export const sceneSchema = z
       )
       .min(1)
       .max(12),
-    lines: z.array(lineSchema).min(1).max(100),
+    lines: z.array(lineSchema).min(1).max(maxLines),
     tags: z.array(z.string().max(40)).max(10),
     author: z.string().max(100),
     source: z.string().max(1000),

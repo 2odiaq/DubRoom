@@ -1,4 +1,5 @@
-import type { Line, Session } from "./types";
+import { mixBlocks, joinMix, type Mix, type VoiceSettings } from "./mixer";
+import type { Session } from "./types";
 import { catalogClipUrl, isCatalogClip } from "./clip";
 export function supportedMime(video = false) {
   const candidates = video
@@ -33,7 +34,7 @@ export function pause(ms: number, signal?: AbortSignal) {
     signal?.addEventListener("abort", abort, { once: true });
   });
 }
-export async function seek(video: HTMLVideoElement, t: number, signal?: AbortSignal) {
+export async function seek(video: HTMLMediaElement, t: number, signal?: AbortSignal) {
   function waitFor(event: "loadedmetadata" | "seeked") {
     signal?.throwIfAborted();
     return new Promise<void>((resolve, reject) => {
@@ -85,7 +86,8 @@ export async function recordAudio(
   onProgress: (n: number) => void,
   onStart?: () => Promise<void>,
 ) {
-  if (!supportedMime()) throw new Error("This browser does not support recording. Try Chrome, Edge or Safari.");
+  if (!supportedMime())
+    throw new Error("This browser does not support recording. Try Chrome, Edge or Safari.");
   if (!stream.getAudioTracks().some((t) => t.readyState === "live"))
     throw new Error("The microphone was disconnected.");
   const recorder = new MediaRecorder(stream, { mimeType: supportedMime() });
@@ -142,7 +144,7 @@ export async function recordAudio(
 }
 export function wav(buffer: AudioBuffer, start = 0, end = buffer.duration) {
   const from = Math.floor(start * buffer.sampleRate),
-    length = Math.max(0, Math.min(buffer.length - from, Math.floor((end - start) * buffer.sampleRate)));
+    length = Math.max(0, Math.min(buffer.length - from, Math.round(end * buffer.sampleRate) - from));
   const channels = buffer.numberOfChannels;
   const data = new ArrayBuffer(44 + length * channels * 2),
     view = new DataView(data);
@@ -170,76 +172,39 @@ export function wav(buffer: AudioBuffer, start = 0, end = buffer.duration) {
     }
   return new Blob([data], { type: "audio/wav" });
 }
-export async function mixedAudio(session: Session, backgroundGain = 0.5, signal?: AbortSignal) {
-  const scene = session.snapshot;
-  const context = new OfflineAudioContext(2, Math.ceil(scene.duration * 44100), 44100);
-  const compressor = context.createDynamicsCompressor();
-  compressor.threshold.value = -15;
-  compressor.ratio.value = 4;
-  compressor.connect(context.destination);
-  const selectedIds = new Map(session.states.map((state) => [state.line_id, state.take_id]));
-  const takes = new Map(session.takes.map((take) => [take.id, take]));
-  async function scheduleLine(line: Line) {
-    signal?.throwIfAborted();
-    const selected = selectedIds.get(line.id);
-    if (!selected) return;
-    const take = takes.get(selected);
-    if (!take) throw new Error("Could not load one of the takes.");
-    const response = await fetch(`/api/media/${take.media_id}`, { signal });
-    if (!response.ok) throw new Error("Could not load one of the takes.");
-    const buffer = await context.decodeAudioData(await response.arrayBuffer());
-    signal?.throwIfAborted();
-    const source = context.createBufferSource();
-    source.buffer = buffer;
-    const samples = buffer.getChannelData(0);
-    let sum = 0;
-    for (let i = 0; i < samples.length; i += 8) sum += samples[i] * samples[i];
-    const rms = Math.sqrt(sum / Math.max(1, samples.length / 8));
-    const gain = context.createGain();
-    const targetGain = rms > 0.002 ? Math.min(3, Math.max(0.3, 0.12 / rms)) : 1;
-    gain.gain.value = targetGain;
-    const highpass = context.createBiquadFilter();
-    highpass.type = "highpass";
-    highpass.frequency.value = 75;
-    source.connect(highpass).connect(gain).connect(compressor);
-    const duration = Math.min(buffer.duration, line.end - line.start);
-    gain.gain.setValueAtTime(0, line.start);
-    const attack = Math.min(0.015, duration / 3);
-    gain.gain.linearRampToValueAtTime(targetGain, line.start + attack);
-    gain.gain.setValueAtTime(targetGain, line.start + Math.max(attack, duration - 0.025));
-    gain.gain.linearRampToValueAtTime(0, line.start + duration);
-    source.start(line.start, 0, duration);
-  }
-  // Decode a few files at a time to bound memory on phones and avoid making
-  // long scripts wait for one network round trip per line.
-  for (let i = 0; i < scene.lines.length; i += 4) {
-    await Promise.all(scene.lines.slice(i, i + 4).map(scheduleLine));
-  }
-  if (scene.background && backgroundGain > 0) {
-    const response = await fetch(scene.background, { signal });
-    if (!response.ok) throw new Error("Could not load the background track.");
-    const buffer = await context.decodeAudioData(await response.arrayBuffer());
-    const source = context.createBufferSource();
-    source.buffer = buffer;
-    source.loop = true;
-    const gain = context.createGain();
-    gain.gain.value = backgroundGain;
-    source.connect(gain).connect(compressor);
-    source.start(0);
-    source.stop(scene.duration);
-  }
-  signal?.throwIfAborted();
-  const mix = await context.startRendering();
-  signal?.throwIfAborted();
-  return mix;
+export async function mixedAudio(
+  session: Session,
+  backgroundGain = 0.5,
+  signal?: AbortSignal,
+  voice?: VoiceSettings,
+) {
+  return joinMix(mixBlocks(session, backgroundGain, signal, voice), session.snapshot.duration);
 }
+
+export async function mixWav(blocks: AsyncIterable<AudioBuffer>) {
+  const pcm: Blob[] = [];
+  let header: ArrayBuffer | undefined;
+  let bytes = 0;
+  for await (const part of blocks) {
+    const file = wav(part);
+    header ??= await file.slice(0, 44).arrayBuffer();
+    pcm.push(file.slice(44));
+    bytes += file.size - 44;
+  }
+  if (!header) throw new Error("Could not play this track.");
+  const view = new DataView(header);
+  view.setUint32(4, bytes + 36, true);
+  view.setUint32(40, bytes, true);
+  return new Blob([header, ...pcm], { type: "audio/wav" });
+}
+
 function drawExportFrame(drawing: CanvasRenderingContext2D, frame: CanvasImageSource, license: string) {
   const canvas = drawing.canvas;
   drawing.drawImage(frame, 0, 0, canvas.width, canvas.height);
+  if (!license.includes("Blender")) return;
   drawing.fillStyle = "#0009";
   const fontSize = Math.max(9, Math.min(16, canvas.width / 60));
-  const credited = license.includes("Blender");
-  const twoRows = credited && canvas.width < 460;
+  const twoRows = canvas.width < 460;
   const strip = fontSize * (twoRows ? 3.6 : 2.2);
   const left = Math.min(14, canvas.width * 0.035);
   drawing.fillRect(0, canvas.height - strip, canvas.width, strip);
@@ -251,21 +216,19 @@ function drawExportFrame(drawing: CanvasRenderingContext2D, frame: CanvasImageSo
     canvas.height - fontSize * (twoRows ? 2 : 0.75),
     canvas.width - 2 * left,
   );
-  if (credited) {
-    drawing.textAlign = twoRows ? "left" : "right";
-    drawing.fillText(
-      `${license} · adaptation`,
-      twoRows ? left : canvas.width - left,
-      canvas.height - 0.75 * fontSize,
-      canvas.width * (twoRows ? 0.93 : 0.65),
-    );
-    drawing.textAlign = "left";
-  }
+  drawing.textAlign = twoRows ? "left" : "right";
+  drawing.fillText(
+    `${license} · adaptation`,
+    twoRows ? left : canvas.width - left,
+    canvas.height - 0.75 * fontSize,
+    canvas.width * (twoRows ? 0.93 : 0.65),
+  );
+  drawing.textAlign = "left";
 }
 
 export async function renderVideo(
   session: Session,
-  mix: AudioBuffer,
+  mix: Mix,
   onProgress: (p: number) => void,
   signal: AbortSignal,
   previewUrl?: string,
@@ -273,7 +236,7 @@ export async function renderVideo(
   const src = session.snapshot.video;
   if (!isCatalogClip(src)) return encodeClip(session, mix, onProgress, signal);
   const preview = previewUrl?.startsWith("blob:") ? previewUrl : undefined;
-  const video = preview ?? await catalogClipUrl(src, signal);
+  const video = preview ?? (await catalogClipUrl(src, signal));
   try {
     const buffered = { ...session, snapshot: { ...session.snapshot, video } };
     return await encodeClip(buffered, mix, onProgress, signal);
@@ -282,12 +245,7 @@ export async function renderVideo(
   }
 }
 
-async function encodeClip(
-  session: Session,
-  mix: AudioBuffer,
-  onProgress: (p: number) => void,
-  signal: AbortSignal,
-) {
+async function encodeClip(session: Session, mix: Mix, onProgress: (p: number) => void, signal: AbortSignal) {
   if (
     typeof VideoDecoder !== "undefined" &&
     typeof VideoEncoder !== "undefined" &&
@@ -297,7 +255,12 @@ async function encodeClip(
     const blob = await renderTimeline(session.snapshot, mix, drawExportFrame, onProgress, signal);
     if (blob) return blob;
   }
-  return recordVideoInRealTime(session, mix, onProgress, signal);
+  return recordVideoInRealTime(
+    session,
+    mix instanceof AudioBuffer ? mix : await joinMix(mix, session.snapshot.duration),
+    onProgress,
+    signal,
+  );
 }
 
 async function recordVideoInRealTime(
@@ -308,7 +271,9 @@ async function recordVideoInRealTime(
 ) {
   const mime = supportedMime(true);
   if (!mime)
-    throw new Error("Video export is unavailable in this browser. Download the WAV file or open Chrome or Edge.");
+    throw new Error(
+      "Video export is unavailable in this browser. Download the WAV file or open Chrome or Edge.",
+    );
   const scene = session.snapshot;
   const video = document.createElement("video");
   video.crossOrigin = "anonymous";
@@ -348,7 +313,7 @@ async function recordVideoInRealTime(
     const chunks: BlobPart[] = [];
     recorder = new MediaRecorder(capture, {
       mimeType: mime,
-      videoBitsPerSecond: Math.min(1800000, Math.floor((21 * 1024 * 1024 * 8) / scene.duration) - 128000),
+      videoBitsPerSecond: 2_500_000,
       audioBitsPerSecond: 96000,
     });
     const completed = new Promise<Blob>((resolve, reject) => {
@@ -378,7 +343,9 @@ async function recordVideoInRealTime(
         break;
       }
       if (document.hidden)
-        throw new Error("Export stopped because the tab was hidden. Start another export and keep the tab visible.");
+        throw new Error(
+          "Export stopped because the tab was hidden. Start another export and keep the tab visible.",
+        );
       onProgress(Math.min(0.99, (performance.now() - began) / scene.duration / 1000));
       await pause(80);
       if (video.error) throw new Error("A video error occurred during export.");
@@ -454,9 +421,7 @@ export async function pendingList(sessionId: string, userId?: string) {
       const r = db.transaction("takes").objectStore("takes").getAll();
       r.onsuccess = () =>
         resolve(
-          r.result.filter(
-            (t) => t.sessionId === sessionId && (!userId || !t.userId || t.userId === userId),
-          ),
+          r.result.filter((t) => t.sessionId === sessionId && (!userId || !t.userId || t.userId === userId)),
         );
       r.onerror = () => reject(r.error);
     });

@@ -27,6 +27,7 @@ export type Scene = {
   owner?: string;
   visibility?: string;
   background?: string;
+  reference?: string;
 };
 export type Member = {
   user_id: string;

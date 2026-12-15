@@ -6,7 +6,7 @@ export function editableScene(scene: Scene): Scene {
 }
 
 export function validTiming(line: Line, duration: number) {
-  return line.start >= 0 && line.end <= duration && line.end - line.start >= 0.1 - 1e-8;
+  return line.start >= 0 && line.end <= duration && line.end - line.start >= minLine - 1e-8;
 }
 
 const millis = (t: number) => Math.round(t * 1000) / 1000;
@@ -35,18 +35,58 @@ export function fitCues(lines: Line[], duration: number, offset = 0) {
   };
 }
 
-/** Append after the last line when possible, then try the largest free gap. */
-export function nextCue(lines: Line[], duration: number) {
-  let cursor = 0;
-  let gap = { start: 0, end: 0 };
-  for (const line of [...lines].sort((a, b) => a.start - b.start)) {
-    if (!validTiming(line, duration)) continue;
-    if (line.start - cursor > gap.end - gap.start)
-      gap = { start: cursor, end: line.start };
-    cursor = Math.max(cursor, line.end);
+export type Interval = Pick<Line, "start" | "end">;
+export type DragMode = "draw" | "move" | "start" | "end";
+export const minLine = 0.1;
+export const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+// Pointer positions are always relative to the trimmed scene, not the source file.
+export function dragInterval(
+  mode: DragMode,
+  base: Interval,
+  anchor: number,
+  pointer: number,
+  duration: number,
+): Interval {
+  const pos = clamp(pointer, 0, duration);
+  const a = clamp(base.start, 0, duration - minLine);
+  const b = clamp(base.end, millis(a + minLine), duration);
+  if (mode === "draw") {
+    const edge = clamp(anchor, 0, duration);
+    const start = Math.min(duration - minLine, edge, pos);
+    return { start: millis(start), end: millis(Math.max(start + minLine, edge, pos)) };
   }
-  if (duration - cursor >= 0.5) gap = { start: cursor, end: duration };
-  if (gap.end - gap.start < 0.5)
-    return { start: millis(Math.max(0, duration - 3)), end: duration };
-  return { start: gap.start, end: Math.min(gap.end, millis(gap.start + 3)) };
+  if (mode === "start") return { start: millis(Math.min(pos, b - minLine)), end: b };
+  if (mode === "end") return { start: a, end: millis(Math.max(pos, a + minLine)) };
+  const shift = clamp(pos - anchor, -a, duration - b);
+  return { start: millis(a + shift), end: millis(b + shift) };
+}
+
+export function clipStamp(t: number) {
+  const ms = Math.round(Math.max(0, t) * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    pad(Math.floor(ms / 60000)) +
+    ":" +
+    pad(Math.floor(ms / 1000) % 60) +
+    "." +
+    String(ms % 1000).padStart(3, "0")
+  );
+}
+
+export function lineAtCursor(at: number, duration: number, lines: Line[]) {
+  const start = millis(clamp(at, 0, duration - minLine));
+  const next = lines.find((line) => line.start >= start + minLine);
+  return { start, end: millis(Math.min(duration, start + 3, next?.start ?? duration)) };
+}
+
+// Overlapping dialogue stays selectable on separate rows.
+export function cueRows(lines: Line[]) {
+  const ends: number[] = [];
+  return lines.map((line) => {
+    let row = ends.findIndex((t) => t <= line.start);
+    if (row === -1) row = ends.length;
+    ends[row] = line.end;
+    return row;
+  });
 }

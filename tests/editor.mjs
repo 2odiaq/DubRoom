@@ -8,7 +8,7 @@ const { outputFiles } = await build({
   format: "esm",
   write: false,
 });
-const { editableScene, fitCues, nextCue, validTiming } = await import(
+const { editableScene, fitCues, dragInterval, clipStamp, lineAtCursor, cueRows, validTiming } = await import(
   "data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64")
 );
 const cue = (start, end, text = "Hello") => ({ start, end, text });
@@ -43,8 +43,29 @@ test("subtitle timestamps stay scene-relative and discard unrecordable fragments
   assert.ok(!validTiming(cue(1, 3.01), 3));
 });
 
-test("new lines prefer unused time, including gaps between existing lines", () => {
-  assert.deepEqual(nextCue([cue(1, 2)], 8), { start: 2, end: 5 });
-  assert.deepEqual(nextCue([cue(5, 8), cue(0, 2), cue(1, 4)], 8), { start: 4, end: 5 });
-  assert.deepEqual(nextCue([cue(0, 1)], 1), { start: 0, end: 1 });
+test("drawing in either direction produces the same trimmed time range", () => {
+  const base = { start: 2, end: 4 };
+  assert.deepEqual(dragInterval("draw", base, 3.456, 1.123, 30), { start: 1.123, end: 3.456 });
+  assert.deepEqual(dragInterval("draw", base, 1.123, 3.456, 30), { start: 1.123, end: 3.456 });
+  assert.deepEqual(dragInterval("draw", base, 29.99, 60, 30), { start: 29.9, end: 30 });
+  assert.equal(clipStamp(1199.9996), "20:00.000");
+});
+
+test("handles do not cross, and moving at either edge preserves length", () => {
+  const base = { start: 3, end: 5 };
+  assert.deepEqual(dragInterval("start", base, 3, 7, 10), { start: 4.9, end: 5 });
+  assert.deepEqual(dragInterval("end", base, 5, 0, 10), { start: 3, end: 3.1 });
+  assert.deepEqual(dragInterval("move", base, 3.5, 0, 10), { start: 0, end: 2 });
+  assert.deepEqual(dragInterval("move", base, 4, 10, 10), { start: 8, end: 10 });
+  assert.deepEqual(dragInterval("move", base, 4, 6.225, 10), { start: 5.225, end: 7.225 });
+});
+
+test("new lines start at the playhead and respect the next cue or clip end", () => {
+  assert.deepEqual(lineAtCursor(1194, 1200, []), { start: 1194, end: 1197 });
+  assert.deepEqual(lineAtCursor(1194, 1200, [cue(1195, 1198)]), { start: 1194, end: 1195 });
+  assert.deepEqual(lineAtCursor(1200, 1200, []), { start: 1199.9, end: 1200 });
+});
+
+test("simultaneous dialogue is laid out in separate rows that can be reused", () => {
+  assert.deepEqual(cueRows([cue(0, 4), cue(1, 2), cue(1, 4), cue(2, 3), cue(4, 5)]), [0, 1, 2, 1, 0]);
 });

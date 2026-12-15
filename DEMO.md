@@ -4,7 +4,7 @@
 
 ## Before the demo
 
-1. Complete the [local setup](README.md#run-locally), run `npm run dev` and open [the workshop](http://localhost:5173/).
+1. Complete the [local setup](README.md#run-locally), run `npm run dev` and open [the library](http://localhost:5173/).
 2. Keep **English** selected before creating the room. Choose **Sign in** to use the local test profile.
 3. Put on headphones, allow microphone access and record a four-second test. Play it back to check the level.
 4. Make a backup dub in advance. Save it privately and download the video from the premiere.
@@ -17,9 +17,9 @@ One laptop is enough for the solo demo. For a live duet, use two Google accounts
 | --- | --- |
 | 0:00–0:25 | Open [The Dragon Has Something to Say](http://localhost:5173/?scene=sintel). Select the fourth line at 00:15 and turn on **Loop line**. Try “I'm a dragon. Have you seen these claws?” twice with different delivery. |
 | 0:25–0:50 | Open [A Monday Morning Monologue](http://localhost:5173/?scene=bunny-solo). Point out the single narrator and four short lines. Choose **Dub solo**. |
-| 0:50–1:55 | Select **Enable microphone**. Start recording and read “New day. New opportunities.” after the countdown. Record a second version, compare both takes and approve your favorite. Record and approve the remaining lines. |
+| 0:50–1:55 | Select **Enable microphone**. Start recording and read “New day. New opportunities.” after the countdown. Play **My take** and **Play both**. Choose **Re-record**, compare versions using the take selector and approve your favorite. Record and approve the remaining lines. |
 | 1:55–2:30 | Choose **Preview mix**, then **Create video**. Keep the tab visible until export finishes. Play the result at the premiere and save it with **Only me** visibility. |
-| 2:30–3:00 | Find your recording in **My dubs**. Choose **Create a room**, select a two-character scene and click **With friends**. Show the invitation link, role balancing and recording modes. |
+| 2:30–3:00 | Find your recording in **My dubs**. Return to **Library**, open a two-character clip and click **With friends**. Show **Invite friends**, **Assign roles automatically** and the **Recording mode** menu. |
 
 ## If something goes wrong
 

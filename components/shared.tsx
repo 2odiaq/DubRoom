@@ -96,6 +96,7 @@ export function SceneVideo({
   children,
   disabled = false,
   interactive = false,
+  showControls = true,
 }: {
   scene: Scene;
   videoRef?: RefObject<HTMLVideoElement | null>;
@@ -104,12 +105,13 @@ export function SceneVideo({
   children?: ReactNode;
   disabled?: boolean;
   interactive?: boolean;
+  showControls?: boolean;
 }) {
   const { t: tr } = useLocale();
   const ownRef = useRef<HTMLVideoElement>(null),
     ref = videoRef || ownRef;
   const [playing, setPlaying] = useState(false),
-    [muted, setMuted] = useState(true),
+    [muted, setMuted] = useState(false),
     [current, setCurrent] = useState(0),
     [error, setError] = useState<[string, string] | null>(null);
   const [buffer, setBuffer] = useState<{ src: string; url: string }>();
@@ -241,7 +243,7 @@ export function SceneVideo({
           </div>
         )}
       </div>
-      <div className="video-controls">
+      {showControls && <div className="video-controls">
         <Button
           size="icon"
           variant="ghost"
@@ -278,7 +280,7 @@ export function SceneVideo({
         >
           {muted ? <VolumeX /> : <Volume2 />}
         </Button>
-      </div>
+      </div>}
     </div>
   );
 }

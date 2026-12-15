@@ -23,7 +23,7 @@ test("the built worker has the Sites manifest, DB and bucket bindings", async ()
 test("production contains all SQL migrations and catalog media unmodified", async () => {
   for (const [source, destination, pattern] of [
     ["drizzle", "dist/.openai/drizzle", /\.sql$/],
-    ["public/scenes", "dist/client/scenes", /\.(webp|mp4)$/],
+    ["public/scenes", "dist/client/scenes", /\.(webp|mp4|mp3)$/],
   ]) {
     const files = (await readdir(source)).filter((name) => pattern.test(name));
     assert.ok(files.length > 0);

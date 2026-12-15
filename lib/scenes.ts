@@ -158,6 +158,7 @@ export const scenes: Scene[] = data.map(
     offset: 0,
     image: `/scenes/${id}.webp`,
     video: `/scenes/${id}.mp4`,
+    background: `/scenes/${id}-bg.mp3`,
     description: `Dub a scene from ${film}. Follow the script or improvise your own lines.`,
     language: "English",
     characters: names.map((name, i) => ({

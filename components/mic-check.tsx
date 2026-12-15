@@ -253,6 +253,7 @@ export function MicCheck({
             <Button
               variant="ghost"
               className="mic-expand"
+              title={expanded ? tr("Collapse", "Згорнути") : tr("Test & settings", "Тест і налаштування")}
               aria-expanded={expanded}
               onClick={() => setExpanded(!expanded)}
               disabled={busy || locked}

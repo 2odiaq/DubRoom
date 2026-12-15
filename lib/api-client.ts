@@ -8,11 +8,11 @@ export async function api<T = unknown>(
   path: string,
   body?: unknown,
   method?: string,
+  signal?: AbortSignal,
 ): Promise<T> {
+  const timeout = AbortSignal.timeout(body instanceof FormData || path === "transcribe" ? 180_000 : 25_000);
   const res = await fetch(`/api/${path}`, {
-    signal: AbortSignal.timeout?.(
-      body instanceof FormData || path === "transcribe" ? 180_000 : 25_000,
-    ),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     method: method || (body === undefined ? "GET" : "POST"),
     headers:
       body instanceof FormData
@@ -27,6 +27,7 @@ export async function api<T = unknown>(
           ? body
           : JSON.stringify(body),
   }).catch((error: unknown) => {
+    signal?.throwIfAborted();
     if (error instanceof DOMException && error.name === "TimeoutError")
       throw new Error(
         "Request timed out. Check your progress and try again.",

@@ -98,11 +98,7 @@ function fakeWav(seconds = 1) {
   write(36, "data");
   v.setUint32(40, length * 2, true);
   for (let i = 0; i < length; i++)
-    v.setInt16(
-      44 + i * 2,
-      Math.sin((i / 8000) * Math.PI * 2 * 440) * 5000,
-      true,
-    );
+    v.setInt16(44 + i * 2, Math.sin((i / 8000) * Math.PI * 2 * 440) * 5000, true);
   return new File([data], "synthetic.wav", { type: "audio/wav" });
 }
 function takeForm(line, id = crypto.randomUUID()) {
@@ -134,20 +130,23 @@ try {
   );
   check(workload(scene.lines).seconds > 0, "Catalog has spoken lines");
   check(
-    boot.scenes.every((item) =>
-      item.language === "English" && !/\p{Script=Cyrillic}/u.test(JSON.stringify(item)),
+    boot.scenes.every(
+      (item) =>
+        item.language === "English" && !/\p{Script=Cyrillic}/u.test(JSON.stringify(item)),
     ),
     "Starter scripts default to English",
   );
   const legacy = sceneSchema.parse({ ...scene, genre: "Фентезі", difficulty: "Легка" });
-  check(legacy.genre === "Fantasy" && legacy.difficulty === "Easy", "Legacy filters normalize to English");
+  check(
+    legacy.genre === "Fantasy" && legacy.difficulty === "Easy",
+    "Legacy filters normalize to English",
+  );
   const ukCatalog = await request("bootstrap", null, undefined, 200, {
     headers: { Cookie: "dubroom-language=uk" },
   });
   const ukStarter = ukCatalog.scenes[0];
   check(
-    ukStarter.id === scene.id &&
-      ukStarter.lines[0].text !== scene.lines[0].text,
+    ukStarter.id === scene.id && ukStarter.lines[0].text !== scene.lines[0].text,
     "Language selection keeps the same scene and supplies its Ukrainian script",
   );
   const ukRoom = await request(
@@ -169,18 +168,10 @@ try {
   await request("upload", "host", { notMultipart: true }, 400);
   const invalid = new FormData();
   invalid.set("kind", "clip");
-  invalid.set(
-    "file",
-    new File(["not a video"], "broken.mp4", { type: "video/mp4" }),
-  );
+  invalid.set("file", new File(["not a video"], "broken.mp4", { type: "video/mp4" }));
   await request("upload", "host", invalid, 400);
   await request("feed?mine=1", null, undefined, 401);
-  const created = await request(
-    "sessions",
-    "host",
-    { templateId: scene.id },
-    201,
-  );
+  const created = await request("sessions", "host", { templateId: scene.id }, 201);
   const sid = created.id;
   await request(`sessions/${sid}`, "outsider", undefined, 403);
   await request(`sessions/${sid}/join`, "guest", { invite: "incorrect" }, 403);
@@ -202,13 +193,8 @@ try {
     Object.keys(session.assignments).length === scene.lines.length,
     "All lines assigned",
   );
-  check(
-    new Set(Object.values(session.assignments)).size === 2,
-    "Both players get roles",
-  );
-  const hostLineId = scene.lines.find(
-    (l) => session.assignments[l.id] === "host",
-  ).id;
+  check(new Set(Object.values(session.assignments)).size === 2, "Both players get roles");
+  const hostLineId = scene.lines.find((l) => session.assignments[l.id] === "host").id;
   await request(`sessions/${sid}/takes`, "host", takeForm(hostLineId), 409);
   await request(
     `sessions/${sid}/control`,
@@ -233,9 +219,7 @@ try {
   });
   check(session.phase === "studio", "Ready room starts");
   const myLine = scene.lines.find((l) => session.assignments[l.id] === "host");
-  const guestLine = scene.lines.find(
-    (l) => session.assignments[l.id] === "guest",
-  );
+  const guestLine = scene.lines.find((l) => session.assignments[l.id] === "guest");
   await request(`sessions/${sid}/takes`, "host", takeForm(guestLine.id), 403);
   const firstForm = takeForm(myLine.id);
   const firstId = firstForm.get("id");
@@ -245,25 +229,13 @@ try {
   check(session.takes.length === 1, "Retry does not duplicate take");
   const firstTake = session.takes[0];
   await request(`media/${firstTake.media_id}`, "outsider", undefined, 403);
-  const range = await request(
-    `media/${firstTake.media_id}`,
-    "guest",
-    undefined,
-    206,
-    {
-      headers: { Range: "bytes=0-43" },
-    },
-  );
+  const range = await request(`media/${firstTake.media_id}`, "guest", undefined, 206, {
+    headers: { Range: "bytes=0-43" },
+  });
   check(range.byteLength === 44, "Authorized ranged media response");
-  const suffix = await request(
-    `media/${firstTake.media_id}`,
-    "guest",
-    undefined,
-    206,
-    {
-      headers: { Range: "bytes=-12" },
-    },
-  );
+  const suffix = await request(`media/${firstTake.media_id}`, "guest", undefined, 206, {
+    headers: { Range: "bytes=-12" },
+  });
   check(suffix.byteLength === 12, "Suffix media range");
   await request(`media/${firstTake.media_id}`, "guest", undefined, 416, {
     headers: { Range: "bytes=9999999-" },
@@ -359,10 +331,7 @@ try {
   await request(`sessions/${sid}/ready`, "guest", { publish_ok: true });
   const unlisted = await publish("unlisted");
   await request(`posts/${unlisted.id}`);
-  check(
-    (await request("feed")).length === 0,
-    "Link-only dubs stay out of public feed",
-  );
+  check((await request("feed")).length === 0, "Link-only dubs stay out of public feed");
   const publicDub = await publish("public");
   const publicPath = `posts/${publicDub.id}`;
   const feed = await request("feed", "outsider");
@@ -387,9 +356,7 @@ try {
   });
   const commentView = await request(publicPath, "outsider");
   check(
-    commentView.liked &&
-      commentView.likes === 1 &&
-      commentView.comments.length === 1,
+    commentView.liked && commentView.likes === 1 && commentView.comments.length === 1,
     "Direct post reflects one like and a comment",
   );
   await request(publicPath, "outsider", undefined, 403, { method: "DELETE" });
@@ -404,8 +371,7 @@ try {
     201,
   );
   check(
-    remix.session.takes.length === 0 &&
-      remix.session.snapshot.title === scene.title,
+    remix.session.takes.length === 0 && remix.session.snapshot.title === scene.title,
     "Remix uses the scene, without original voice recordings",
   );
   await request(`sessions/${sid}/join`, "observer", { invite: created.invite });
@@ -416,9 +382,7 @@ try {
   await request(`posts/${unlisted.id}`, null, undefined, 404);
   await request(`media/${rendered}`, "outsider", undefined, 403);
   check(
-    (await request("feed?mine=1", "host")).every(
-      (p) => p.visibility === "private",
-    ),
+    (await request("feed?mine=1", "host")).every((p) => p.visibility === "private"),
     "Withdrawing a contributing voice hides public and link-only copies",
   );
   await request(`sessions/${sid}/ready`, "guest", { publish_ok: true });
@@ -441,12 +405,7 @@ try {
     400,
   );
   check(true, "Kicking a contributor cannot bypass publication consent");
-  await request(
-    `sessions/${sid}/join`,
-    "guest",
-    { invite: created.invite },
-    403,
-  );
+  await request(`sessions/${sid}/join`, "guest", { invite: created.invite }, 403);
   await request(`sessions/${sid}/chat`, "guest", { text: "not allowed" }, 403);
   await request(`sessions/${sid}/chat`, "host", {
     text: "Synthetic local test message",
@@ -534,8 +493,7 @@ try {
   await request("saved", "observer", { id: linkOnly.id, saved: true }, 404);
   await request("saved", "observer", { id: linkOnly.id, saved: false });
   check(
-    (await request(`sessions/${linkedRoom.id}`, "observer")).snapshot.id ===
-      linkOnly.id,
+    (await request(`sessions/${linkedRoom.id}`, "observer")).snapshot.id === linkOnly.id,
     "An existing room keeps its snapshot independently of template visibility",
   );
   const legacyVideo =
@@ -551,8 +509,7 @@ try {
     .prepare("UPDATE sessions SET snapshot=? WHERE id=?")
     .bind(JSON.stringify(original), linkedRoom.id)
     .run();
-  const restored = (await request(`sessions/${linkedRoom.id}`, "observer"))
-    .snapshot;
+  const restored = (await request(`sessions/${linkedRoom.id}`, "observer")).snapshot;
   check(
     restored.video === sintel.video &&
       restored.offset === 0 &&
@@ -578,21 +535,130 @@ try {
   const custom = {
     ...template,
     video: clip.url,
+    background: "",
     image: "",
     source: "https://example.test/",
   };
   await request("templates", "guest", custom, 403);
   const uploadedScene = (await request("templates", "host", custom, 201)).scene;
-  check(
-    uploadedScene.source === "",
-    "Uploaded clips cannot set external source links",
-  );
+  check(uploadedScene.source === "", "Uploaded clips cannot set external source links");
   await request(`media/${clip.id}`, "outsider", undefined, 403);
+
+  // The R2 object must remain inaccessible until the owning client commits
+  // every numbered part. Retry a part and read across the boundary.
+  const partBytes = 8 * 1024 * 1024;
+  const ticket = await request(
+    "upload/start",
+    "host",
+    {
+      kind: "clip",
+      mime: "video/mp4",
+      size: partBytes + 4,
+    },
+    201,
+  );
+  const piece = new FormData();
+  piece.set("uploadId", ticket.uploadId);
+  piece.set("number", "1");
+  const partPath = `upload/${ticket.mediaId}/part`;
+  await request(partPath, "guest", piece, 404);
+  await request(`media/${ticket.mediaId}`, "host", undefined, 404);
+  piece.set("file", new Blob([new Uint8Array(partBytes)]));
+  await request(partPath, "host", piece, 400);
+  piece.set("file", new Blob([upload().get("file"), new Uint8Array(partBytes - 12)]));
+  await request(partPath, "host", piece);
+  const firstPart = await request(partPath, "host", piece);
+  const finish = new FormData();
+  finish.set("mediaId", ticket.mediaId);
+  finish.set("uploadId", ticket.uploadId);
+  finish.set("kind", "clip");
+  finish.set("duration", "1200");
+  finish.append("etag", firstPart.etag);
+  await request("upload", "host", finish, 400);
+  piece.set("number", "2");
+  piece.set("file", new Blob(["tail"]));
+  const tail = await request(partPath, "host", piece);
+  finish.append("etag", tail.etag);
+  await request("upload", "guest", finish, 404);
+  finish.set("kind", "reference");
+  await request("upload", "host", finish, 400);
+  finish.set("kind", "clip");
+  const longClip = await request("upload", "host", finish, 201);
+  const boundary = await request(`media/${longClip.id}`, "host", undefined, 206, {
+    headers: { Range: `bytes=${partBytes - 1}-` },
+  });
+  check(
+    new TextDecoder().decode(boundary) === "\0tail",
+    "Multipart clip is byte-accurate at the seam",
+  );
+  const addTrack = async (kind) => {
+    const form = new FormData();
+    form.set("file", fakeWav());
+    form.set("kind", kind);
+    return request("upload", "host", form, 201);
+  };
+  const [reference, background] = await Promise.all([
+    addTrack("reference"),
+    addTrack("background"),
+  ]);
+  const episode = {
+    ...custom,
+    video: longClip.url,
+    duration: 1200,
+    background: background.url,
+    reference: reference.url,
+    lines: Array.from({ length: 400 }, (_, i) => ({
+      ...scene.lines[0],
+      id: "cue" + i,
+      start: i * 3,
+      end: i * 3 + 3,
+    })),
+  };
+  await request("templates", "host", { ...episode, reference: background.url }, 403);
+  await request("templates", "host", { ...episode, duration: 1201 }, 400);
+  const episodeScene = (await request("templates", "host", episode, 201)).scene;
+  const studio = await request("sessions", "host", { templateId: episodeScene.id }, 201);
+  check(
+    studio.session.snapshot.reference === reference.url &&
+      studio.session.snapshot.background === background.url &&
+      studio.session.snapshot.lines.at(-1).end === 1200,
+    "A 20-minute script and separate stems survive room creation",
+  );
+  await request(`sessions/${studio.id}/join`, "guest", { invite: studio.invite });
+  for (const track of [reference, background]) {
+    await request(`media/${track.id}`, "outsider", undefined, 403);
+    await request(`media/${track.id}`, "guest");
+  }
+  const abandoned = await request(
+    "upload/start",
+    "host",
+    { kind: "render", mime: "video/webm", size: partBytes * 2 },
+    201,
+  );
+  const cancel = new FormData();
+  cancel.set("uploadId", abandoned.uploadId);
+  await request(`upload/${abandoned.mediaId}/abort`, "host", cancel);
+  check(
+    !(await db
+      .prepare("SELECT id FROM media WHERE id=?")
+      .bind(abandoned.mediaId)
+      .first()),
+    "Cancel releases storage",
+  );
+  await request(
+    "upload/start",
+    "host",
+    { kind: "clip", mime: "video/mp4", size: 1024 ** 3 + 1 },
+    413,
+  );
+  const tooLong = upload();
+  tooLong.set("duration", "1801");
+  await request("upload", "host", tooLong, 400);
   await db
     .prepare(
       "INSERT INTO media(id,owner_id,kind,mime,bytes,created_at) VALUES(?,?,'clip','video/mp4',?,?)",
     )
-    .bind(crypto.randomUUID(), "limited", 500 * 1024 * 1024 - 12, Date.now())
+    .bind(crypto.randomUUID(), "limited", 4096 * 1024 * 1024 - 12, Date.now())
     .run();
   const quota = await Promise.all([
     request("upload", "limited", upload(), [201, 413]),
@@ -622,8 +688,7 @@ try {
   );
   const old = await request(`sessions/${oldSession.id}`, "host");
   check(
-    old.snapshot.version === 1 &&
-      old.snapshot.lines[0].text === scene.lines[0].text,
+    old.snapshot.version === 1 && old.snapshot.lines[0].text === scene.lines[0].text,
     "Session pins immutable version",
   );
   await request(
@@ -632,12 +697,7 @@ try {
     { ...savedTemplate.scene, title: "Stale update" },
     409,
   );
-  await request(
-    "sessions",
-    "outsider",
-    { templateId: savedTemplate.scene.id },
-    404,
-  );
+  await request("sessions", "outsider", { templateId: savedTemplate.scene.id }, 404);
   await request(
     "templates",
     "host",
@@ -650,12 +710,7 @@ try {
     { ...template, lines: [{ ...scene.lines[0], end: 200 }] },
     400,
   );
-  const migratedRoom = await request(
-    "sessions",
-    "host",
-    { templateId: "bunny" },
-    201,
-  );
+  const migratedRoom = await request("sessions", "host", { templateId: "bunny" }, 201);
   await request(`sessions/${migratedRoom.id}/join`, "guest", {
     invite: migratedRoom.invite,
   });
@@ -667,12 +722,7 @@ try {
     (await request(`sessions/${migratedRoom.id}`, "guest")).host_id === "guest",
     "Host migration",
   );
-  const fullRoom = await request(
-    "sessions",
-    "host",
-    { templateId: scene.id },
-    201,
-  );
+  const fullRoom = await request("sessions", "host", { templateId: scene.id }, 201);
   const joinPath = `sessions/${fullRoom.id}/join`;
   const controlPath = `sessions/${fullRoom.id}/control`;
   const invite = { invite: fullRoom.invite };
@@ -698,8 +748,7 @@ try {
   );
   const attendees = (await request(`sessions/${fullRoom.id}`, "host")).members;
   check(
-    attendees.length === 8 &&
-      joins.filter((result) => result.members).length === 6,
+    attendees.length === 8 && joins.filter((result) => result.members).length === 6,
     "Only eight distinct participants are admitted across racing join requests",
   );
   const practice = await request(
@@ -725,20 +774,10 @@ try {
   const practiceLines = practice.session.snapshot.lines;
   await Promise.all(
     [0, 1].map(() =>
-      request(
-        practiceTakes,
-        "host",
-        takeForm(practiceLines[0].id, retryId),
-        [200, 201],
-      ),
+      request(practiceTakes, "host", takeForm(practiceLines[0].id, retryId), [200, 201]),
     ),
   );
-  await request(
-    practiceTakes,
-    "host",
-    takeForm(practiceLines[1].id, retryId),
-    409,
-  );
+  await request(practiceTakes, "host", takeForm(practiceLines[1].id, retryId), 409);
   const practiceState = await request(`sessions/${practice.id}`, "host");
   const stored = await db
     .prepare("SELECT COUNT(*) n FROM media WHERE session_id=?")
@@ -756,12 +795,14 @@ try {
   );
   check(parsed.length === 2 && parsed[0].start === 1.5, "SRT parsing");
   check(
-    parseSrt("WEBVTT\n\n00:03.250 --> 00:04.500 align:center\n<b>Hi!</b>", "c0")[0]?.start === 3.25,
+    parseSrt("WEBVTT\n\n00:03.250 --> 00:04.500 align:center\n<b>Hi!</b>", "c0")[0]
+      ?.start === 3.25,
     "WebVTT cue settings and short clock format",
   );
   check(
     ["00:61,000", "-1:20", "00::02", "1:02:03:04"].every(
-      (value) => parseSrt(`${value} --> 00:01:59,999\nInvalid`, "c0").length === 0),
+      (value) => parseSrt(`${value} --> 00:01:59,999\nInvalid`, "c0").length === 0,
+    ),
     "Invalid subtitle clocks are not silently reinterpreted",
   );
   check(parseSrt(toSrt(parsed), "c0")[0].end === 3.2, "SRT round trip");
@@ -774,9 +815,7 @@ try {
     const grouped = scene.characters.map(
       (c) =>
         new Set(
-          scene.lines
-            .filter((l) => l.characterId === c.id)
-            .map((l) => assignment[l.id]),
+          scene.lines.filter((l) => l.characterId === c.id).map((l) => assignment[l.id]),
         ).size,
     );
     check(

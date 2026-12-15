@@ -1,3 +1,11 @@
+import {
+  fileLimits,
+  maxSeconds,
+  MiB,
+  partBytes,
+  storageBytes,
+  type MediaKind,
+} from "./media-limits";
 import { z } from "zod";
 import { catalogAssets, resolveCatalogAssets, scenes } from "./scenes";
 import { formatLabel, readLocale, localeCookie, type Locale } from "./language";
@@ -69,10 +77,7 @@ async function matchesContainer(file: File, mime: string) {
     case "audio/ogg":
       return header.startsWith("OggS");
     case "audio/mpeg":
-      return (
-        header.startsWith("ID3") ||
-        (bytes[0] === 255 && (bytes[1] & 224) === 224)
-      );
+      return header.startsWith("ID3") || (bytes[0] === 255 && (bytes[1] & 224) === 224);
     case "video/webm":
     case "audio/webm":
       return header.startsWith("\x1a\x45\xdf\xa3");
@@ -95,9 +100,7 @@ export async function handleApi(
       .split(";")
       .map((cookie) => cookie.trim())
       .find((cookie) => cookie.startsWith(localeCookie + "="));
-    const locale = readLocale(
-      languagePreference?.slice(localeCookie.length + 1),
-    );
+    const locale = readLocale(languagePreference?.slice(localeCookie.length + 1));
     const path = url.pathname
       .replace(/^\/api\//, "")
       .split("/")
@@ -105,23 +108,17 @@ export async function handleApi(
     const [resource, id, action] = path;
     if (request.method !== "GET") {
       const origin = request.headers.get("origin");
-      if (origin && origin !== url.origin)
-        fail(403, "Open DubRoom and try again.");
+      if (origin && origin !== url.origin) fail(403, "Open DubRoom and try again.");
       if (Number(request.headers.get("content-length") || 0) > 26 * 1024 * 1024)
-        fail(413, "This file is too large. The limit is 25 MB.");
+        fail(413, "This upload request is too large. Upload the file in parts.");
     }
     const db = env.DB;
     if (!db) fail(503, "Storage is temporarily unavailable. Try again later.");
-    const q = (sql: string, ...args: unknown[]) =>
-      db.prepare(sql).bind(...args);
-    const one = <T = Record<string, unknown>>(
-      sql: string,
-      ...args: unknown[]
-    ) => q(sql, ...args).first<T>();
-    const all = async <T = Record<string, unknown>>(
-      sql: string,
-      ...args: unknown[]
-    ) => (await q(sql, ...args).all<T>()).results;
+    const q = (sql: string, ...args: unknown[]) => db.prepare(sql).bind(...args);
+    const one = <T = Record<string, unknown>>(sql: string, ...args: unknown[]) =>
+      q(sql, ...args).first<T>();
+    const all = async <T = Record<string, unknown>>(sql: string, ...args: unknown[]) =>
+      (await q(sql, ...args).all<T>()).results;
     const now = Date.now();
     let user = identity;
     // Polls and media requests only use the authenticated ID. Avoid a profile
@@ -140,8 +137,7 @@ export async function handleApi(
           now,
         ).run();
     }
-    const auth = () =>
-      user || fail(401, "Sign in to save scenes and record dubs.");
+    const auth = () => user || fail(401, "Sign in to save scenes and record dubs.");
     const body = async () => {
       const reader = request.body?.getReader();
       if (!reader) fail(400, "The request is missing its data.");
@@ -151,7 +147,7 @@ export async function handleApi(
         const { value, done } = await reader.read();
         if (done) break;
         bytes += value.byteLength;
-        if (bytes > 256000) {
+        if (bytes > (resource === "templates" ? 1500000 : 256000)) {
           await reader.cancel();
           fail(413, "The request contains too much data.");
         }
@@ -175,7 +171,7 @@ export async function handleApi(
         bytes += value.byteLength;
         if (bytes > 26 * 1024 * 1024) {
           await reader!.cancel();
-          fail(413, "This file is too large. The limit is 25 MB.");
+          fail(413, "This upload request is too large. Upload the file in parts.");
         }
         chunks.push(value);
       }
@@ -196,13 +192,11 @@ export async function handleApi(
         auth().id,
       );
     const requireRoom = (s?: SessionRow | null) =>
-      s ??
-      fail(403, "This room is unavailable. Use an invitation from the host.");
+      s ?? fail(403, "This room is unavailable. Use an invitation from the host.");
     const member = async (sid: string) =>
       requireRoom(await memberQuery(sid).first<SessionRow>());
     const host = (s: SessionRow) => {
-      if (s.host_id !== auth().id)
-        fail(403, "Only the room host can do this.");
+      if (s.host_id !== auth().id) fail(403, "Only the room host can do this.");
     };
     const snapshot = (row: SnapshotRow) => {
       const scene = resolveCatalogAssets(JSON.parse(row.snapshot) as Scene);
@@ -256,10 +250,7 @@ export async function handleApi(
           "SELECT id,line_id,user_id,media_id,duration,created_at FROM takes WHERE session_id=? ORDER BY created_at",
           sid,
         ),
-        q(
-          "SELECT line_id,take_id,status FROM line_states WHERE session_id=?",
-          sid,
-        ),
+        q("SELECT line_id,take_id,status FROM line_states WHERE session_id=?", sid),
         q(
           "SELECT id,name,text,created_at FROM (SELECT id,name,text,created_at FROM messages WHERE session_id=? ORDER BY created_at DESC LIMIT 100) ORDER BY created_at",
           sid,
@@ -281,7 +272,7 @@ export async function handleApi(
     };
     const mediaPermission = async (mid: string) => {
       const m = await one<MediaRow>("SELECT * FROM media WHERE id=?", mid);
-      if (!m) fail(404, "File not found.");
+      if (!m || m.kind.startsWith("pending-")) fail(404, "File not found.");
       if (m.owner_id === user?.id) return m;
       if (
         m.session_id &&
@@ -305,7 +296,8 @@ export async function handleApi(
       const target = `/api/media/${mid}`;
       if (
         await one(
-          "SELECT 1 FROM templates WHERE visibility IN ('public','unlisted') AND (json_extract(snapshot,'$.video')=? OR json_extract(snapshot,'$.image')=? OR json_extract(snapshot,'$.background')=?)",
+          "SELECT 1 FROM templates WHERE visibility IN ('public','unlisted') AND (json_extract(snapshot,'$.video')=? OR json_extract(snapshot,'$.image')=? OR json_extract(snapshot,'$.background')=? OR json_extract(snapshot,'$.reference')=?)",
+          target,
           target,
           target,
           target,
@@ -315,8 +307,9 @@ export async function handleApi(
       if (
         user &&
         (await one(
-          "SELECT 1 FROM sessions s JOIN members m ON m.session_id=s.id WHERE m.user_id=? AND (json_extract(s.snapshot,'$.video')=? OR json_extract(s.snapshot,'$.image')=? OR json_extract(s.snapshot,'$.background')=?)",
+          "SELECT 1 FROM sessions s JOIN members m ON m.session_id=s.id WHERE m.user_id=? AND (json_extract(s.snapshot,'$.video')=? OR json_extract(s.snapshot,'$.image')=? OR json_extract(s.snapshot,'$.background')=? OR json_extract(s.snapshot,'$.reference')=?)",
           user.id,
+          target,
           target,
           target,
           target,
@@ -327,10 +320,9 @@ export async function handleApi(
     };
     const checkOwnedAsset = async (value: string, kind: string) => {
       if (!value && kind !== "clip") return;
-      if (kind === "clip" && catalogAssets.some((s) => s.video === value))
-        return;
-      if (kind === "thumb" && catalogAssets.some((s) => s.image === value))
-        return;
+      if (kind === "clip" && catalogAssets.some((s) => s.video === value)) return;
+      if (kind === "background" && scenes.some((s) => s.background === value)) return;
+      if (kind === "thumb" && catalogAssets.some((s) => s.image === value)) return;
       const match = value.match(/^\/api\/media\/([a-zA-Z0-9-]{10,80})$/);
       if (!match) fail(400, "Choose a file uploaded to DubRoom.");
       const m = await one<MediaRow>(
@@ -340,21 +332,23 @@ export async function handleApi(
       );
       if (!m || m.kind !== kind)
         fail(403, "You do not own this file, or its type is incorrect.");
+      return m;
     };
-    const storeFile = async (
-      file: File,
-      kind: string,
+    const reserve = async (
+      kind: MediaKind,
+      mime: string,
+      size: number,
+      duration: number,
       sid: string | null,
-      duration = 0,
-      contributors: string[] = [],
+      contributors: string[],
+      multipart = false,
     ) => {
-      const u = auth();
+      const owner = auth().id;
       if (!env.BUCKET) fail(503, "File storage is temporarily unavailable.");
-      const mime = file.type.split(";")[0];
       const allowed =
         kind === "thumb"
           ? ["image/jpeg", "image/png", "image/webp"]
-          : kind === "take" || kind === "background"
+          : ["take", "background", "reference"].includes(kind)
             ? [
                 "audio/webm",
                 "audio/mp4",
@@ -365,34 +359,91 @@ export async function handleApi(
               ]
             : ["video/mp4", "video/webm", "video/quicktime"];
       if (!allowed.includes(mime)) fail(400, "Unsupported file format.");
-      const limit = kind === "thumb" ? 3 : kind === "take" ? 10 : 25;
-      if (!file.size || file.size > limit * 1024 * 1024)
-        fail(413, `The maximum file size is ${limit} MB.`);
-      if (!(await matchesContainer(file, mime)))
-        fail(400, "Unsupported file format.");
+      const limit = fileLimits[kind];
+      if (!size || size > limit * MiB) fail(413, `The maximum file size is ${limit} MB.`);
       const mid = uid();
-      // Check and reserve the quota in a single statement. Two simultaneous
-      // recordings must not both claim the same remaining space.
+      // Reserve all parts together, atomically with the quota check.
       const reservation = await q(
         `INSERT INTO media(id,owner_id,session_id,kind,mime,bytes,duration,created_at,contributors)
          SELECT ?,?,?,?,?,?,?,?,?
          WHERE (SELECT COALESCE(SUM(bytes),0) FROM media WHERE owner_id=?) <= ?`,
         mid,
-        u.id,
+        owner,
         sid,
-        kind,
+        multipart ? "pending-" + kind : kind,
         mime,
-        file.size,
+        size,
         duration,
         now,
         JSON.stringify(contributors),
-        u.id,
-        500 * 1024 * 1024 - file.size,
+        owner,
+        storageBytes - size,
       ).run();
       if (!reservation.meta.changes)
-        fail(413, "You have reached the 500 MB storage limit.");
+        fail(413, "You have reached the 4 GB storage limit.");
+      return mid;
+    };
+    const pendingFile = async (mid: string) => {
+      const row = await one<MediaRow>(
+        "SELECT * FROM media WHERE id=? AND owner_id=? AND kind LIKE 'pending-%'",
+        mid,
+        auth().id,
+      );
+      if (!row) fail(404, "File not found.");
+      if (!env.BUCKET) fail(503, "Storage is unavailable.");
+      return row;
+    };
+    const discardFile = async (mid: string) => {
+      await q("DELETE FROM media WHERE id=?", mid).run();
+      await env.BUCKET?.delete(mid);
+    };
+    const storeFile = async (
+      formData: FormData,
+      kind: MediaKind,
+      sid: string | null,
+      duration = 0,
+      contributors: string[] = [],
+    ) => {
+      // Multipart uploads are committed through the same endpoint as small
+      // files so room membership, revision and approval checks still apply.
+      if (formData.has("uploadId")) {
+        const mid = z.string().uuid().parse(formData.get("mediaId"));
+        const uploadId = z.string().min(1).max(2048).parse(formData.get("uploadId"));
+        const file = await pendingFile(mid);
+        const parts = formData.getAll("etag").map((tag, index) => ({
+          partNumber: index + 1,
+          etag: z.string().min(1).max(256).parse(tag),
+        }));
+        if (
+          file.kind !== "pending-" + kind ||
+          parts.length !== Math.ceil(file.bytes / partBytes)
+        )
+          fail(400, "Incomplete upload. Try again.");
+        const upload = env.BUCKET!.resumeMultipartUpload(mid, uploadId);
+        const object = await upload.complete(parts);
+        if (object.size !== file.bytes) {
+          await discardFile(mid);
+          fail(400, "Incomplete upload. Try again.");
+        }
+        const committed = await q(
+          "UPDATE media SET kind=?,session_id=?,duration=?,contributors=? WHERE id=? AND kind=?",
+          kind,
+          sid,
+          duration,
+          JSON.stringify(contributors),
+          mid,
+          file.kind,
+        ).run();
+        if (!committed.meta.changes) fail(409, "Incomplete upload. Try again.");
+        return mid;
+      }
+      const file = formData.get("file");
+      if (!(file instanceof File)) fail(400, "Choose a file.");
+      const mime = file.type.split(";")[0];
+      if (!(await matchesContainer(file, mime))) fail(400, "Unsupported file format.");
+      const mid = await reserve(kind, mime, file.size, duration, sid, contributors);
       try {
-        await env.BUCKET.put(mid, file.stream(), {
+        await env.BUCKET!.put(mid, file.stream(), {
           httpMetadata: { contentType: mime },
         });
       } catch (error) {
@@ -401,10 +452,59 @@ export async function handleApi(
       }
       return mid;
     };
-    const discardFile = async (mid: string) => {
-      await q("DELETE FROM media WHERE id=?", mid).run();
-      await env.BUCKET?.delete(mid);
-    };
+    if (resource === "upload" && id && request.method === "POST") {
+      const owner = auth().id;
+      if (id === "start") {
+        const { kind, mime, size } = z
+          .object({
+            kind: z.enum(["clip", "reference", "background", "take", "render"]),
+            mime: z.string().max(64),
+            size: z.number().int().positive(),
+          })
+          .parse(await body());
+        // Unfinished multipart objects expire in R2. Release abandoned reservations too.
+        await q(
+          "DELETE FROM media WHERE owner_id=? AND kind LIKE 'pending-%' AND created_at<?",
+          owner,
+          now - 24 * 3600000,
+        ).run();
+        const mid = await reserve(kind, mime, size, 0, null, [], true);
+        try {
+          const upload = await env.BUCKET!.createMultipartUpload(mid, {
+            httpMetadata: { contentType: mime },
+          });
+          return json({ mediaId: mid, uploadId: upload.uploadId }, 201);
+        } catch (error) {
+          await discardFile(mid);
+          throw error;
+        }
+      }
+      const file = await pendingFile(id);
+      const f = await form();
+      const uploadId = z.string().min(1).max(2048).parse(f.get("uploadId"));
+      const upload = env.BUCKET!.resumeMultipartUpload(id, uploadId);
+      if (action === "abort") {
+        await upload.abort();
+        await q("DELETE FROM media WHERE id=? AND kind=?", id, file.kind).run();
+        return json({ ok: true });
+      }
+      if (action !== "part") fail(404, "Action not found.");
+      const number = z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(Math.ceil(file.bytes / partBytes))
+        .parse(f.get("number"));
+      const part = f.get("file");
+      if (
+        !(part instanceof File) ||
+        part.size !== Math.min(partBytes, file.bytes - (number - 1) * partBytes)
+      )
+        fail(400, "Incomplete upload. Try again.");
+      if (number === 1 && !(await matchesContainer(part, file.mime)))
+        fail(400, "Unsupported file format.");
+      return json(await upload.uploadPart(number, part.stream()));
+    }
     if (resource === "bootstrap" && request.method === "GET") {
       const templates = await all<SnapshotRow>(
         `SELECT t.snapshot FROM templates t
@@ -436,9 +536,7 @@ export async function handleApi(
       return json({
         user,
         scenes: catalog,
-        saved: saved
-          .map((s) => s.template_id)
-          .filter((id) => available.has(id)),
+        saved: saved.map((s) => s.template_id).filter((id) => available.has(id)),
         sessions,
         ai: !!env.OPENAI_API_KEY,
       });
@@ -457,8 +555,7 @@ export async function handleApi(
       const b = z
         .object({ id: z.string().max(100), saved: z.boolean() })
         .parse(await body());
-      if (b.saved && !(await catalogScene(b.id)))
-        fail(404, "Scene not found.");
+      if (b.saved && !(await catalogScene(b.id))) fail(404, "Scene not found.");
       await (
         b.saved
           ? q(
@@ -515,10 +612,7 @@ export async function handleApi(
         "X-Content-Type-Options": "nosniff",
       });
       if (partial)
-        headers.set(
-          "Content-Range",
-          `bytes ${offset}-${offset + length - 1}/${m.bytes}`,
-        );
+        headers.set("Content-Range", `bytes ${offset}-${offset + length - 1}/${m.bytes}`);
       return new Response(object!.body, {
         status: partial ? 206 : 200,
         headers,
@@ -527,16 +621,16 @@ export async function handleApi(
     if (resource === "upload" && request.method === "POST") {
       auth();
       const f = await form();
-      const file = f.get("file");
-      if (!(file instanceof File)) fail(400, "Choose a file.");
-      const kind = z.enum(["clip", "thumb", "background"]).parse(f.get("kind"));
+      const kind = z
+        .enum(["clip", "thumb", "background", "reference"])
+        .parse(f.get("kind"));
       const duration = z.coerce
         .number()
         .finite()
         .min(0)
-        .max(120)
+        .max(maxSeconds)
         .parse(f.get("duration") || 0);
-      const mid = await storeFile(file as File, kind, null, duration);
+      const mid = await storeFile(f, kind, null, duration);
       return json({ id: mid, url: `/api/media/${mid}` }, 201);
     }
     if (resource === "templates" && id && !action && request.method === "GET") {
@@ -588,10 +682,15 @@ export async function handleApi(
     if (resource === "templates" && !id && request.method === "POST") {
       const u = auth();
       const b = resolveCatalogAssets(sceneSchema.parse(await body()));
-      await checkOwnedAsset(b.video, "clip");
+      const clip = await checkOwnedAsset(b.video, "clip");
+      if (clip?.duration && b.offset + b.duration > clip.duration + 0.01)
+        fail(400, "Check the character and timing for each line.");
       await checkOwnedAsset(b.image, "thumb");
+      if (b.reference) await checkOwnedAsset(b.reference, "reference");
       if (b.background) await checkOwnedAsset(b.background, "background");
       const bundled = catalogAssets.find((scene) => scene.video === b.video);
+      if (b.background?.startsWith("/scenes/") && bundled?.background !== b.background)
+        fail(400, "Choose a file uploaded to DubRoom.");
       if (bundled && b.offset + b.duration > bundled.duration + 0.01)
         fail(400, "Check the character and timing for each line.");
       let existing = b.id
@@ -690,10 +789,7 @@ export async function handleApi(
       if (action === "join" && request.method === "POST") {
         const u = auth();
         const b = z.object({ invite: z.string().max(100) }).parse(await body());
-        const s = await one<SessionRow>(
-          "SELECT * FROM sessions WHERE id=?",
-          id,
-        );
+        const s = await one<SessionRow>("SELECT * FROM sessions WHERE id=?", id);
         if (!s) fail(404, "Room not found.");
         const existing = await one(
           "SELECT 1 FROM members WHERE session_id=? AND user_id=?",
@@ -701,8 +797,7 @@ export async function handleApi(
           u.id,
         );
         if (!existing) {
-          if (s!.locked)
-            fail(403, "The host has closed this room to new participants.");
+          if (s!.locked) fail(403, "The host has closed this room to new participants.");
           if (s!.invite_hash !== (await hash(b.invite)))
             fail(403, "This invitation is invalid. Ask for a new link.");
           // Recheck the invitation, lock and capacity at insertion time. Two
@@ -785,8 +880,7 @@ export async function handleApi(
           id,
           u.id,
         ).run();
-        if (!rotated.meta.changes)
-          fail(409, "The room has changed. Try again.");
+        if (!rotated.meta.changes) fail(409, "The room has changed. Try again.");
         return json({ invite });
       }
       if (action === "ready") {
@@ -868,8 +962,7 @@ export async function handleApi(
             userId: z.string().optional(),
           })
           .parse(await body());
-        if (s.revision !== b.revision)
-          fail(409, "The room has changed. Try again.");
+        if (s.revision !== b.revision) fail(409, "The room has changed. Try again.");
         const people = await all<typeof members.$inferSelect>(
           "SELECT * FROM members WHERE session_id=?",
           id,
@@ -888,12 +981,8 @@ export async function handleApi(
         if (b.kind === "assign") {
           assignments = b.assignments || {};
           if (
-            Object.keys(assignments).some(
-              (k) => !scene.lines.some((l) => l.id === k),
-            ) ||
-            Object.values(assignments).some(
-              (v) => !people.some((p) => p.user_id === v),
-            )
+            Object.keys(assignments).some((k) => !scene.lines.some((l) => l.id === k)) ||
+            Object.values(assignments).some((v) => !people.some((p) => p.user_id === v))
           )
             fail(400, "Invalid role assignments.");
         }
@@ -906,8 +995,7 @@ export async function handleApi(
             )
           )
             fail(400, "Assign all the lines first.");
-          if (people.some((p) => !p.ready))
-            fail(400, "Wait for everyone to be ready.");
+          if (people.some((p) => !p.ready)) fail(400, "Wait for everyone to be ready.");
           phase = "studio";
           playAt = mode === "live" || mode === "blind" ? now + 5000 : null;
         }
@@ -938,8 +1026,7 @@ export async function handleApi(
             Object.entries(assignments).filter(([, v]) => v !== b.userId),
           );
         }
-        const replacement =
-          b.kind === "kick" ? await hash(uid() + uid()) : null;
+        const replacement = b.kind === "kick" ? await hash(uid() + uid()) : null;
         const changes = [
           q(
             `UPDATE sessions SET assignments=?,phase=?,mode=?,locked=?,play_at=?,
@@ -974,8 +1061,7 @@ export async function handleApi(
             ),
           );
         const [result] = await db.batch(changes);
-        if (!result.meta.changes)
-          fail(409, "The room has changed. Try again.");
+        if (!result.meta.changes) fail(409, "The room has changed. Try again.");
         return json(await sessionData(id));
       }
       if (action === "takes") {
@@ -986,7 +1072,7 @@ export async function handleApi(
           .number()
           .finite()
           .min(0.1)
-          .max(122)
+          .max(maxSeconds + 2)
           .parse(f.get("duration"));
         const line = scene.lines.find((l) => l.id === lineId);
         if (!line) fail(400, "Line not found.");
@@ -1007,17 +1093,14 @@ export async function handleApi(
         };
         // A lost response can be retried even after the host starts a premiere.
         if (await alreadySaved()) return json({ ok: true, id: takeId });
-        if (s.phase !== "studio")
-          fail(409, "The room has changed. Try again.");
+        if (s.phase !== "studio") fail(409, "The room has changed. Try again.");
         if (JSON.parse(s.assignments)[lineId] !== u.id)
           fail(403, "This line is assigned to another participant.");
         if (duration > line!.end - line!.start + 2)
           fail(400, "The take is longer than the line.");
         // The per-user storage quota bounds uploads without leaving a line
         // permanently unrecordable after an arbitrary number of attempts.
-        const file = f.get("file");
-        if (!(file instanceof File)) fail(400, "Add an audio recording.");
-        const mid = await storeFile(file as File, "take", id, duration);
+        const mid = await storeFile(f, "take", id, duration);
         try {
           const committed = await db!.batch([
             q(
@@ -1063,8 +1146,7 @@ export async function handleApi(
         return json({ ok: true, id: takeId }, 201);
       }
       if (action === "line") {
-        if (s.phase !== "studio")
-          fail(409, "The room has changed. Try again.");
+        if (s.phase !== "studio") fail(409, "The room has changed. Try again.");
         const b = z
           .object({
             lineId: z.string().max(80),
@@ -1101,14 +1183,12 @@ export async function handleApi(
             s.revision,
           ),
         ]);
-        if (!selection.meta.changes)
-          fail(409, "The room has changed. Try again.");
+        if (!selection.meta.changes) fail(409, "The room has changed. Try again.");
         return json({ ok: true });
       }
       if (action === "render") {
         host(s);
-        if (s.phase !== "studio")
-          fail(409, "The room has changed. Try again.");
+        if (s.phase !== "studio") fail(409, "The room has changed. Try again.");
         const f = await form();
         const revision = z
           .string()
@@ -1123,21 +1203,13 @@ export async function handleApi(
         );
         if (count!.n !== scene.lines.length)
           fail(400, "Confirm the final take for every line.");
-        const file = f.get("file");
-        if (!(file instanceof File)) fail(400, "The video file is missing.");
         const contributors = (
           await all<{ user_id: string }>(
             "SELECT DISTINCT t.user_id FROM takes t JOIN line_states l ON l.take_id=t.id WHERE l.session_id=?",
             id,
           )
         ).map((t) => t.user_id);
-        const mid = await storeFile(
-          file as File,
-          "render",
-          id,
-          scene.duration,
-          contributors,
-        );
+        const mid = await storeFile(f, "render", id, scene.duration, contributors);
         try {
           const result = await q(
             "UPDATE sessions SET render_id=?,phase='premiere',play_at=NULL,revision=revision+1 WHERE id=? AND take_revision=? AND host_id=? AND phase='studio'",
@@ -1297,15 +1369,15 @@ export async function handleApi(
           503,
           "Automatic transcription has not been connected. Add lines manually or import an SRT file.",
         );
-      const { mediaId } = z
-        .object({ mediaId: z.string().uuid() })
-        .parse(await body());
+      const { mediaId } = z.object({ mediaId: z.string().uuid() }).parse(await body());
       const media = await one<MediaRow>(
         "SELECT * FROM media WHERE id=? AND owner_id=? AND kind='clip'",
         mediaId,
         u.id,
       );
       if (!media) fail(403, "This clip is unavailable.");
+      if (media.bytes > 25 * MiB)
+        fail(413, "For clips over 25 MB, import subtitles instead.");
       const cached = await one<typeof processing.$inferSelect>(
         "SELECT * FROM processing WHERE media_id=?",
         mediaId,
@@ -1335,20 +1407,14 @@ export async function handleApi(
         f.append("model", "whisper-1");
         f.append("response_format", "verbose_json");
         f.append("timestamp_granularities[]", "segment");
-        const r = await fetch(
-          "https://api.openai.com/v1/audio/transcriptions",
-          {
-            method: "POST",
-            headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}` },
-            body: f,
-            signal: AbortSignal.timeout(120000),
-          },
-        );
+        const r = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}` },
+          body: f,
+          signal: AbortSignal.timeout(120000),
+        });
         if (!r.ok)
-          fail(
-            502,
-            "Transcription failed. Check the file format or try again later.",
-          );
+          fail(502, "Transcription failed. Check the file format or try again later.");
         const result = z
           .object({
             language: z.string().optional(),
@@ -1364,10 +1430,7 @@ export async function handleApi(
           })
           .safeParse(await r.json());
         if (!result.success)
-          fail(
-            502,
-            "Transcription failed. Check the file format or try again later.",
-          );
+          fail(502, "Transcription failed. Check the file format or try again later.");
         const output = {
           language: result.data.language,
           characters: [{ id: "speaker1", name: "Speaker 1", color: "#a78bfa" }],
@@ -1401,8 +1464,7 @@ export async function handleApi(
   } catch (error) {
     if (error instanceof URIError)
       return json({ error: "The data format is invalid." }, 400);
-    if (error instanceof HttpError)
-      return json({ error: error.message }, error.status);
+    if (error instanceof HttpError) return json({ error: error.message }, error.status);
     if (error instanceof z.ZodError)
       return json(
         {
@@ -1419,8 +1481,7 @@ export async function handleApi(
     );
     return json(
       {
-        error:
-          "Could not save your changes. Your edits are still on screen. Try again.",
+        error: "Could not save your changes. Your edits are still on screen. Try again.",
       },
       503,
     );

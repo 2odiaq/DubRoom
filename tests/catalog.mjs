@@ -81,6 +81,7 @@ test("catalog assets are local, seekable, credited and fit the clip duration", a
     catalogAssets.map(async (scene) => {
       assert.equal(scene.offset, 0);
       assert.match(scene.video, /^\/scenes\/[\w-]+\.mp4$/);
+      assert.ok((await stat("public" + scene.background)).size > 10000, "starter scene has a background track");
       assert.match(scene.license, /Blender Foundation.*CC BY 3\.0/);
       const [video, poster] = await Promise.all([
         readFile("public" + scene.video),
