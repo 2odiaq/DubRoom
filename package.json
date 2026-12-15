@@ -13,7 +13,7 @@
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
     "typecheck": "tsc --noEmit",
-    "test": "node tests/integration.mjs && node --test tests/editor.mjs tests/catalog.mjs",
+    "test": "node tests/integration.mjs && node --test tests/editor.mjs tests/catalog.mjs tests/auth.mjs",
     "check": "npm run typecheck && npm test && npm run build && node --test tests/release.mjs",
     "test:limits": "node --test tests/media-limits.mjs"
   },
@@ -28,6 +28,7 @@
     "drizzle-orm": "0.45.2",
     "embla-carousel-react": "^8.6.0",
     "input-otp": "^1.4.2",
+    "jose": "^6.3.1",
     "lucide-react": "^1.31.0",
     "mediabunny": "1.66.5",
     "next": "16.3.4",

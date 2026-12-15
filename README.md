@@ -28,7 +28,9 @@ Start the development server. On subsequent runs, this is the only command you n
 npm run dev
 ```
 
-Open [the workshop](http://localhost:5173/) and choose **Sign in** to use the local test profile, Seedy. All localhost tabs share this identity. To test multiple performers, use separate accounts on the same Sites deployment.
+Create a **Web application** client in [Google Auth Platform](https://console.cloud.google.com/auth/clients). Add `http://localhost` and `http://localhost:5173` as authorized JavaScript origins. The Google button uses popup mode and needs no redirect URI or client secret.
+
+Set `GOOGLE_CLIENT_ID` in the ignored .dev.vars file and generate a random `SESSION_SECRET` with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Restart the dev server. Open [the workshop](http://localhost:5173/) and choose **Sign in**. Use two browser profiles for two performers.
 
 Local Worker data lives in `.wrangler/state`. The browser stores backup takes in IndexedDB, so use the same browser profile to recover an interrupted upload. Fresh clones use the portable execution profile. Sites can also configure a managed Linux environment.
 
@@ -67,9 +69,9 @@ DubRoom caches the transcript for each file. Assign characters in the editor aft
 
 ## Deploy to Sites
 
-1. Run `npm run check`. To inspect the built Worker with the local database, run `npm start`. The local sign-in simulator is available only through `npm run dev`.
+1. Run `npm run check`. To inspect the built Worker with the local database, run `npm start`.
 2. Preserve the project ID and the `DB` (D1) and `BUCKET` (R2) bindings in `.openai/hosting.json`. The build includes the Worker, client assets, manifest and SQL migrations under `dist`. Local secrets and `.wrangler/state` stay on your machine.
-3. Deploy the verified source through Sites, which applies production migrations and supplies ChatGPT identity headers. Other hosts must strip incoming identity headers and supply verified identities through a trusted authentication layer.
+3. Register the HTTPS origin with Google. Configure GOOGLE_CLIENT_ID and a separate production SESSION_SECRET on the host. Apply the migrations and deploy the verified build.
 4. Over HTTPS, test two accounts, an invitation, recording, a shared premiere and consent withdrawal. Sites controls access to the deployment. A room invitation cannot grant access to a restricted site.
 
 ## Limits and release status

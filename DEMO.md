@@ -9,7 +9,7 @@
 3. Put on headphones, allow microphone access and record a four-second test. Play it back to check the level.
 4. Make a backup dub in advance. Save it privately and download the video from the premiere.
 
-One laptop is enough for the solo demo. For a live duet, use two accounts with access to the same Sites deployment. Localhost tabs share a single performer.
+One laptop is enough for the solo demo. For a live duet, use two Google accounts in separate browser profiles on the same deployment.
 
 ## Walkthrough
 

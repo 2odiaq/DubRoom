@@ -1,4 +1,5 @@
 "use client";
+import GoogleLogin from "./google-login";
 import {
   useCallback,
   useEffect,
@@ -216,13 +217,9 @@ function Workspace() {
     },
     [message, t],
   );
-  const signIn = (returnTo?: string) => {
-    const path = returnTo ?? window.location.pathname + window.location.search;
-    const link = document.createElement("a");
-    link.href = `/signin-with-chatgpt?return_to=${encodeURIComponent(path)}`;
-    link.target = "_top";
-    link.click();
-  };
+  const [loginPath, setLoginPath] = useState<string | null>(null);
+  const signIn = (returnTo?: string) =>
+    setLoginPath(returnTo ?? window.location.pathname + window.location.search);
   const requireUser = (returnTo?: string) => {
     if (user) return true;
     if (!loading) signIn(returnTo);
@@ -1585,6 +1582,15 @@ function Workspace() {
           )}
         </main>
       </div>
+      <Dialog open={!!loginPath} onOpenChange={(open) => { if (!open) setLoginPath(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("Sign in to DubRoom", "Увійти в DubRoom")}</DialogTitle>
+            <DialogDescription>{t("Use your Google account to record and save scenes.", "Увійди через Google, щоб записувати та зберігати сцени.")}</DialogDescription>
+          </DialogHeader>
+          {loginPath && <GoogleLogin returnTo={loginPath} />}
+        </DialogContent>
+      </Dialog>
       <Dialog open={picker} onOpenChange={setPicker}>
         <DialogContent className="group-picker">
           <DialogHeader>
@@ -1792,13 +1798,11 @@ function Workspace() {
           >
             {t("Save", "Зберегти")}
           </Button>
-          <a
-            className="signout-link"
-            href="/signout-with-chatgpt?return_to=/"
-            target="_top"
-          >
-            {t("Sign out", "Вийти з облікового запису")}
-          </a>
+          <form method="post" action="/api/auth/logout">
+            <button type="submit" className="signout-link">
+              {t("Sign out", "Вийти з облікового запису")}
+            </button>
+          </form>
         </DialogContent>
       </Dialog>
       <Dialog open={joinOpen} onOpenChange={setJoinOpen}>
