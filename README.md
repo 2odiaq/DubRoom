@@ -1,15 +1,15 @@
 # DubRoom
 
-DubRoom — браузерна студія дубляжу. Тут можна озвучити відео самостійно або запросити друзів у спільну кімнату й розподілити ролі. Кожен записує свої репліки, а DubRoom поєднує вибрані дублі з відео за таймінгом сцени.
+DubRoom is a browser-based video dubbing studio. Dub a scene on your own or invite friends to a room and assign roles. Each person records their lines, and DubRoom syncs the selected takes with the video.
 
-[**Відкрити DubRoom**](https://dubroom.borovail.com/) · [Демо за три хвилини](DEMO.md) · [Локальний запуск](DEVELOPMENT.md#run-locally) · [Деплой на Cloudflare](DEVELOPMENT.md#publish-to-cloudflare)
+[**Open DubRoom**](https://dubroom.borovail.com/) · [Three-minute demo](DEMO.md) · [Run locally](DEVELOPMENT.md#run-locally) · [Deploy to Cloudflare](DEVELOPMENT.md#publish-to-cloudflare)
 
-## Як озвучити відео
+## How to dub a video
 
-1. Виберіть сцену з [бібліотеки](docs/screenshots/library.png) або завантажте власний кліп до 30 хвилин. Для свого кліпу додайте репліки в [редакторі](docs/screenshots/editor.png) вручну або імпортуйте субтитри.
-2. Натисніть **«Озвучити соло»** або **«З друзями»**. Запишіть свої репліки з мікрофона. Кожну можна прослухати й перезаписати окремо.
-3. Натисніть **«Створити відео»**, щоб переглянути й завантажити дубляж у MP4 або WebM. Аудіо можна зберегти окремо у WAV.
+1. **Choose a scene** from the [library](docs/screenshots/library.png) or upload a clip up to 30 minutes long. For your own clip, add lines in the [editor](docs/screenshots/editor.png) or import subtitles.
+2. **Record your lines.** Select **Dub solo** or **With friends**. Use your microphone to record each line. You can listen back and redo any line individually.
+3. **Export your dub.** Select **Create video** to preview and download the result as an MP4 or WebM file. You can also download the audio separately as a WAV file.
 
-![Студія DubRoom із доріжками оригіналу та записаного дубля](docs/screenshots/studio.png)
+![DubRoom studio showing separate tracks for the original audio and a recorded take](docs/screenshots/studio.png)
 
-[Кадри з фільмів](DEVELOPMENT.md#film-credits) © Blender Foundation · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
+[Film stills](DEVELOPMENT.md#film-credits) © Blender Foundation · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
