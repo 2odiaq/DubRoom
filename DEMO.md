@@ -4,8 +4,8 @@
 
 ## Before the demo
 
-1. Complete the [local setup](README.md#run-locally), run `npm run dev` and open [the library](http://localhost:5173/).
-2. Keep **English** selected before creating the room. Choose **Sign in** to use the local test profile.
+1. Complete the [local setup](DEVELOPMENT.md#run-locally), run `npm run dev` and open [the library](http://localhost:5173/).
+2. Keep **English** selected before creating the room. Choose **Sign in** and use your Google account.
 3. Put on headphones, allow microphone access and record a four-second test. Play it back to check the level.
 4. Make a backup dub in advance. Save it privately and download the video from the premiere.
 
