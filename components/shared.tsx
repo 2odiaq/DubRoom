@@ -8,6 +8,7 @@ import {
   type RefObject,
 } from "react";
 import { isCatalogClip, catalogClipUrl } from "@/lib/clip";
+import { repairedPreview } from "@/lib/mp4-timing";
 import {
   Play,
   Pause,
@@ -117,22 +118,29 @@ export function SceneVideo({
   const [buffer, setBuffer] = useState<{ src: string; url: string }>();
   const [attempt, setAttempt] = useState(0);
   const src = scene.video;
-  const local = isCatalogClip(src);
-  const playable = !local ? src : buffer?.src === src ? buffer.url : undefined;
+  const catalog = isCatalogClip(src);
+  const prepare = catalog || src.startsWith("/api/media/");
+  const playable = !prepare ? src : buffer?.src === src ? buffer.url : undefined;
   const loadError = () =>
     setError([
       "Couldn't load the video. Check your connection and try again.",
       "Не вдалося завантажити відео. Перевір підключення та повтори спробу.",
     ]);
   useEffect(() => {
-    if (!local) return;
+    if (!prepare) return;
     const request = new AbortController();
     let url: string | undefined;
-    void catalogClipUrl(src, request.signal)
+    const loading = catalog
+      ? catalogClipUrl(src, request.signal)
+      : repairedPreview(src, request.signal).catch(() => undefined);
+    void loading
       .then((result) => {
-        if (request.signal.aborted) return URL.revokeObjectURL(result);
+        if (request.signal.aborted) {
+          if (result) URL.revokeObjectURL(result);
+          return;
+        }
         url = result;
-        setBuffer({ src, url });
+        setBuffer({ src, url: result ?? src });
       })
       .catch(() => {
         if (!request.signal.aborted) loadError();
@@ -141,7 +149,7 @@ export function SceneVideo({
       request.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [src, local, attempt]);
+  }, [src, catalog, prepare, attempt]);
   const playLabel = playing
     ? tr("Pause", "Пауза")
     : tr("Play scene", "Відтворити сцену");
@@ -177,7 +185,7 @@ export function SceneVideo({
           muted={muted}
           playsInline
           onLoadedMetadata={(e) => {
-            if (scene.offset > 0) e.currentTarget.currentTime = scene.offset;
+            if (showControls && scene.offset > 0) e.currentTarget.currentTime = scene.offset;
             setError(null);
             onReady?.(true);
           }}
@@ -190,6 +198,8 @@ export function SceneVideo({
             loadError();
           }}
           onTimeUpdate={(e) => {
+            // The editor has its own transport, including selection boundaries and loops.
+            if (!showControls) return;
             const v = e.currentTarget;
             const t = Math.max(0, v.currentTime - scene.offset);
             setCurrent(Math.min(t, scene.duration));
@@ -233,7 +243,7 @@ export function SceneVideo({
               variant="secondary"
               onClick={() => {
                 setError(null);
-                if (!local) return ref.current?.load();
+                if (!prepare) return ref.current?.load();
                 setBuffer(undefined);
                 setAttempt((n) => n + 1);
               }}

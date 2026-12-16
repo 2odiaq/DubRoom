@@ -45,6 +45,8 @@ export async function seek(video: HTMLMediaElement, t: number, signal?: AbortSig
         signal?.removeEventListener("abort", aborted);
       };
       const done = () => {
+        // A previous seek can have queued its event before the next one began.
+        if (event === "seeked" && video.seeking) return;
         cleanup();
         resolve();
       };
@@ -74,7 +76,9 @@ export async function seek(video: HTMLMediaElement, t: number, signal?: AbortSig
   }
   signal?.throwIfAborted();
   if (video.readyState < 1) await waitFor("loadedmetadata");
-  if (!video.seeking && Math.abs(video.currentTime - t) < 0.03 && video.readyState >= 2) return;
+  // Pressing play immediately after dragging should join the pending seek.
+  if (video.seeking && Math.abs(video.currentTime - t) < 0.001) return waitFor("seeked");
+  if (!video.seeking && Math.abs(video.currentTime - t) < 0.001 && video.readyState >= 2) return;
   signal?.throwIfAborted();
   video.currentTime = t;
   await waitFor("seeked");

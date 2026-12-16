@@ -61,11 +61,14 @@ import "./editor.css";
 
 import { maxSeconds, maxLines, fileLimits, MiB } from "@/lib/media-limits";
 import { uploadMedia } from "@/lib/upload";
+import { prepareClip } from "@/lib/mp4-timing";
 import { time } from "@/lib/scenes";
 
-type ClipInfo = { duration: number; poster: Blob | null; image: string };
+type ClipInfo = { file: File; duration: number; poster: Blob | null; image: string };
 
-async function inspectClip(file: File, signal: AbortSignal): Promise<ClipInfo> {
+async function inspectClip(original: File, signal: AbortSignal): Promise<ClipInfo> {
+  const file = await prepareClip(original, signal);
+  signal.throwIfAborted();
   const video = document.createElement("video");
   const url = URL.createObjectURL(file);
   try {
@@ -99,7 +102,7 @@ async function inspectClip(file: File, signal: AbortSignal): Promise<ClipInfo> {
     } catch {
       // The clip remains usable when poster extraction is unsupported.
     }
-    return { duration, poster, image: poster ? URL.createObjectURL(poster) : "" };
+    return { file, duration, poster, image: poster ? URL.createObjectURL(poster) : "" };
   } finally {
     video.removeAttribute("src");
     video.load();
@@ -276,7 +279,7 @@ export function UploadScene({
     cancel.current = controller;
     setProgress(0);
     try {
-      const total = file.size + (tracks.background?.size ?? 0) + (tracks.reference?.size ?? 0);
+      const total = clip.file.size + (tracks.background?.size ?? 0) + (tracks.reference?.size ?? 0);
       let uploaded = 0;
       const send = async (asset: File, kind: TrackKind | "clip") => {
         const previous = cache.current.get(asset)?.[kind];
@@ -296,7 +299,7 @@ export function UploadScene({
         uploaded += asset.size;
         return url;
       };
-      const video = await send(file, "clip");
+      const video = await send(clip.file, "clip");
       const background = tracks.background ? await send(tracks.background, "background") : undefined;
       const reference = tracks.reference ? await send(tracks.reference, "reference") : undefined;
       controller.signal.throwIfAborted();
@@ -339,7 +342,7 @@ export function UploadScene({
         license: t("Original content", "Авторський контент"),
         version: 1,
         visibility: "private",
-      }, file, tracks.reference);
+      }, clip.file, tracks.reference);
       setTracks({});
       setFile(null);
       setClip(null);
