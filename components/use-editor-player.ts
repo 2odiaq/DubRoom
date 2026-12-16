@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { seek } from "@/lib/audio";
-import { clamp, trackAudioDrift, type Interval } from "@/lib/editor";
+import { clamp, type Interval } from "@/lib/editor";
+import { playEditorPreview, scrub } from "@/lib/editor-playback";
 
 export function useEditorPlayer(
   offset: number,
@@ -11,134 +11,104 @@ export function useEditorPlayer(
   onError: (message: string) => void,
 ) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const voice = useRef<HTMLAudioElement | undefined>(undefined);
+  const cursor = useRef(0);
   const [position, setPosition] = useState(0);
   const [playing, setPlaying] = useState<"scene" | "selection" | null>(null);
   const [ready, setReady] = useState(false);
   const [catalogSource, setCatalogSource] = useState("");
-  const request = useRef<AbortController | null>(null);
+  const cancelPlay = useRef<(() => number) | null>(null);
+  const cancelScrub = useRef<(() => void) | null>(null);
+  const selection = useRef<Interval | undefined>(undefined);
   const repeat = useRef(false);
   const [loop, setLoop] = useState(false);
-  const stop = useCallback(() => {
-    request.current?.abort();
-    request.current = null;
-    setPlaying(null);
-    videoRef.current?.pause();
+
+  const move = useCallback((at: number) => {
+    cursor.current = at;
+    setPosition(at);
   }, []);
+
+  const stop = useCallback(() => {
+    if (!cancelPlay.current) return;
+    // Capture the actual pause time, even between two React updates.
+    move(cancelPlay.current());
+    cancelPlay.current = null;
+    setPlaying(null);
+  }, [move]);
+
   const jump = useCallback(
     (at: number) => {
       stop();
-      const video = videoRef.current;
+      selection.current = undefined;
+      cancelScrub.current?.();
       const next = clamp(at, 0, duration);
-      if (video && video.readyState >= 1) video.currentTime = offset + next;
-      setPosition(next);
+      move(next);
+      const video = videoRef.current;
+      if (video) cancelScrub.current = scrub(video, offset + next);
     },
-    [duration, offset, stop],
+    [duration, offset, stop, move],
   );
 
-  useEffect(
-    () => () => {
-      request.current?.abort();
-    },
-    [],
-  );
+  useEffect(() => () => {
+    cancelPlay.current?.();
+    cancelScrub.current?.();
+  }, []);
+
+  // Keep the decoded reference across pauses and loops, release it on source change.
+  useEffect(() => () => {
+    const audio = voice.current;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+      voice.current = undefined;
+    }
+  }, [reference]);
+
   useEffect(() => {
     const video = videoRef.current;
     if (video && video.readyState >= 1) jump(0);
-  }, [offset, duration, jump]);
+  }, [jump]);
 
   function onReady(loaded: boolean) {
     setReady(loaded);
     setCatalogSource(loaded ? videoRef.current?.currentSrc || "" : "");
-    if (loaded) jump(0);
+    if (loaded) jump(cursor.current);
+    else stop();
   }
 
-  async function play(range?: Interval) {
-    const media = videoRef.current;
-    if (!media || !ready) return;
-    const video = media;
+  function play(range?: Interval) {
+    const video = videoRef.current;
+    if (!video || !ready) return;
     const mode = range ? "selection" : "scene";
     stop();
     if (mode === playing) return;
+    cancelScrub.current?.();
     onError("");
-    const controller = new AbortController();
-    request.current = controller;
-    const { signal } = controller;
-    const audio = reference ? new Audio(reference) : null;
-    const from = range?.start ?? (position >= duration - 0.03 ? 0 : position);
+    if (reference) voice.current ??= new Audio(reference);
+    const paused = selection.current;
+    const resumeLine = range && paused?.start === range.start && paused.end === range.end;
     const end = range?.end ?? duration;
-    video.muted = !!audio;
-    setPosition(from);
+    const start = range && !resumeLine ? range.start : cursor.current >= end - 0.005 ? range?.start ?? 0 : cursor.current;
+    selection.current = range;
     setPlaying(mode);
-    let frame = 0;
-    const finish = () => {
-      cancelAnimationFrame(frame);
-      video.pause();
-      if (audio) {
-        audio.pause();
-        audio.removeAttribute("src");
-        audio.load();
-      }
-    };
-    signal.addEventListener("abort", finish, { once: true });
-    const failed = () => {
-      if (signal.aborted) return;
-      stop();
-      onError("Could not play this track.");
-    };
-    video.addEventListener("error", failed, { signal });
-    audio?.addEventListener("error", failed, { signal });
-    // Keep the dialogue stem aligned to the picture when a range request stalls.
-    if (audio) {
-      video.addEventListener("waiting", () => audio.pause(), { signal });
-      video.addEventListener(
-        "playing",
-        () => {
-          if (!audio.ended && audio.paused) void audio.play().catch(failed);
-        },
-        { signal },
-      );
-    }
-    let lastTick = 0;
-    let needsSync = trackAudioDrift();
-    function tick(now: number) {
-      if (signal.aborted) return;
-      const at = video.currentTime - offset;
-      if (at >= end - 0.005 || video.ended) {
-        if (range && repeat.current) {
-          void start(range.start).catch(failed);
-        } else {
-          jump(end);
-        }
-        return;
-      }
-      if (now - lastTick >= 32) {
-        lastTick = now;
-        setPosition(clamp(at, 0, duration));
-        if (audio) {
-          const running = !audio.paused && !audio.seeking && !audio.ended &&
-            audio.readyState >= 3 && video.readyState >= 3 && !video.seeking;
-          if (needsSync(now, running ? audio.currentTime - video.currentTime : 0))
-            audio.currentTime = video.currentTime;
-        }
-      }
-      frame = requestAnimationFrame(tick);
-    }
-    async function start(at: number) {
-      needsSync = trackAudioDrift();
-      video.pause();
-      audio?.pause();
-      await Promise.all([seek(video, offset + at, signal), audio && seek(audio, offset + at, signal)]);
-      signal.throwIfAborted();
-      await Promise.all([video.play(), audio?.play()]);
-      signal.throwIfAborted();
-      frame = requestAnimationFrame(tick);
-    }
-    try {
-      await start(from);
-    } catch {
-      failed();
-    }
+    cancelPlay.current = playEditorPreview({
+      video,
+      voice: reference ? voice.current : undefined,
+      offset,
+      start,
+      end,
+      loopStart: () => repeat.current ? range?.start : undefined,
+      onPosition: move,
+      onStop(error) {
+        cancelPlay.current = null;
+        selection.current = undefined;
+        setPlaying(null);
+        if (error) onError(error);
+      },
+    });
   }
+
   function toggleLoop() {
     repeat.current = !repeat.current;
     setLoop(repeat.current);
