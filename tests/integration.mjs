@@ -16,8 +16,9 @@ await build({
   target: "es2022",
 });
 await build({
-  entryPoints: ["lib/domain.ts"],
-  outfile: resolve(output, "domain.mjs"),
+  entryPoints: ["lib/domain.ts", "lib/render-download.ts"],
+  outdir: output,
+  outExtension: { ".js": ".mjs" },
   bundle: true,
   format: "esm",
   platform: "node",
@@ -26,6 +27,7 @@ await build({
 const { fairAssign, sceneSchema, parseSrt, toSrt, workload } = await import(
   pathToFileURL(resolve(output, "domain.mjs"))
 );
+const { fetchRender } = await import(pathToFileURL(resolve(output, "render-download.mjs")));
 const mf = new Miniflare({
   modules: true,
   scriptPath: resolve(output, "worker.mjs"),
@@ -584,6 +586,38 @@ try {
   await request("upload", "host", finish, 400);
   finish.set("kind", "clip");
   const longClip = await request("upload", "host", finish, 201);
+  // Interrupt a middle range without raising a network error.
+  const ranges = [], progress = [];
+  const copy = await fetchRender(
+    longClip.id,
+    new AbortController().signal,
+    (value) => progress.push(value),
+    async (url, { headers }) => {
+      ranges.push(headers.Range);
+      const response = await mf.dispatchFetch("http://localhost" + url, {
+        headers: { ...headers, "x-test-user": "host" },
+      });
+      if (ranges.length !== 2) return response;
+      const short = (await response.arrayBuffer()).slice(0, 100);
+      return new Response(short, { status: 206, headers: response.headers });
+    },
+  );
+  check(ranges.length === 4 && ranges[1] === ranges[2], "Retry only the short range");
+  check(progress.length === 3 && progress.at(-1) === 1, "Count only verified ranges");
+  check(copy.size === partBytes + 4 && await copy.slice(-4).text() === "tail", "Keep final bytes");
+  assert.deepEqual(await copy.slice(0, 12).arrayBuffer(), await upload().get("file").arrayBuffer());
+  let attempts = 0;
+  await assert.rejects(
+    fetchRender(longClip.id, new AbortController().signal, () => {}, async () => {
+      attempts++;
+      return new Response("cut", {
+        status: 206,
+        headers: { "Content-Type": "video/mp4", "Content-Range": "bytes 0-9/10" },
+      });
+    }),
+    /Incomplete video range/,
+  );
+  check(attempts === 3, "Stop after three incomplete responses without saving");
   const boundary = await request(`media/${longClip.id}`, "host", undefined, 206, {
     headers: { Range: `bytes=${partBytes - 1}-` },
   });

@@ -39,6 +39,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { MicCheck } from "./mic-check";
 import { Busy, SceneVideo, SelectField } from "./shared";
 import { api, ApiError } from "@/lib/api-client";
+import { fetchRender } from "@/lib/render-download";
 import { balance, workload } from "@/lib/domain";
 import { time } from "@/lib/scenes";
 import {
@@ -138,6 +139,7 @@ export function Room({
     [exporting, setExporting] = useState(false),
     [preview, setPreview] = useState<{ url: string; key: string } | null>(null),
     [exportProgress, setExportProgress] = useState(0),
+    [downloadProgress, setDownloadProgress] = useState<number | null>(null),
     [render, setRender] = useState<{ blob: Blob; key: string } | null>(null),
     [mixing, setMixing] = useState(false),
     [publishOpen, setPublishOpen] = useState(false),
@@ -148,6 +150,7 @@ export function Room({
     premiereRef = useRef<HTMLVideoElement>(null),
     abort = useRef<AbortController | null>(null),
     exportAbort = useRef<AbortController | null>(null),
+    downloadAbort = useRef<AbortController | null>(null),
     rehearsalAbort = useRef<AbortController | null>(null),
     sceneRef = useRef<HTMLDivElement>(null),
     finalRef = useRef<HTMLDivElement>(null),
@@ -196,6 +199,7 @@ export function Room({
           setError(e.message);
           abort.current?.abort();
           exportAbort.current?.abort();
+          downloadAbort.current?.abort();
           rehearsalAbort.current?.abort();
         }
       }
@@ -235,6 +239,7 @@ export function Room({
       clearTimeout(timer);
       abort.current?.abort();
       exportAbort.current?.abort();
+      downloadAbort.current?.abort();
     };
   }, [id, invite, refresh, user.id]);
   const roomId = session?.id;
@@ -1457,6 +1462,7 @@ export function Room({
                 className="premiere-video"
                 ref={premiereRef}
                 src={`/api/media/${session.render_id}`}
+                controlsList="nodownload"
                 aria-label={scene.title}
                 onError={() =>
                   setError([
@@ -1478,17 +1484,29 @@ export function Room({
                 <Button
                   onClick={() =>
                     run(async () => {
-                      const r = await fetch(`/api/media/${session.render_id}`);
-                      if (!r.ok)
-                        throw new Error(tr("Couldn't download the file.", "Не вдалося завантажити файл."));
-                      const blob = await r.blob();
-                      download(blob, `dubroom.${blob.type.includes("mp4") ? "mp4" : "webm"}`);
+                      if (!session.render_id) return;
+                      const controller = new AbortController();
+                      downloadAbort.current = controller;
+                      setDownloadProgress(0);
+                      try {
+                        const blob = await fetchRender(session.render_id, controller.signal, setDownloadProgress);
+                        const ext = blob.type === "video/mp4" ? "mp4" : blob.type === "video/quicktime" ? "mov" : "webm";
+                        download(blob, `dubroom.${ext}`);
+                      } catch {
+                        if (!controller.signal.aborted)
+                          throw new Error(tr("Couldn't download the complete video. Try again.", "Не вдалося завантажити відео повністю. Спробуй ще раз."));
+                      } finally {
+                        downloadAbort.current = null;
+                        if (mounted.current) setDownloadProgress(null);
+                      }
                     })
                   }
                   disabled={working}
                 >
                   <Download />
-                  {tr("Download video", "Завантажити відео")}
+                  {downloadProgress === null
+                    ? tr("Download video", "Завантажити відео")
+                    : `${tr("Downloading", "Завантаження")} ${Math.floor(downloadProgress * 100)}%`}
                 </Button>
                 {host && (
                   <Button
